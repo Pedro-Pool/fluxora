@@ -11,7 +11,6 @@ import com.fluxora.repository.TaskHistoryRepository;
 import com.fluxora.repository.TaskRepository;
 import com.fluxora.exception.TaskNotFoundException;
 import com.fluxora.repository.UserRepository;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,9 +47,6 @@ class TaskServiceTest {
 
     @Mock
     private TaskHistoryRepository taskHistoryRepository;
-
-    @Mock
-    private EntityManager entityManager;
 
     @InjectMocks
     private TaskService taskService;
@@ -1385,7 +1381,6 @@ class TaskServiceTest {
         mockAuthenticatedUser();
 
         Task task = createTask();
-        LocalDate oldDueDate = task.getDueDate();
         LocalDate newDueDate = LocalDate.of(2026, 12, 15);
 
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))

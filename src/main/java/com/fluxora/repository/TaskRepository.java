@@ -19,6 +19,10 @@ public interface TaskRepository extends JpaRepository<Task, Long>{
 
     List<Task> findAllByProjectId(Long projectId);
 
+    Page<Task> findAllByParentTaskId(Long parentTaskId, Pageable pageable);
+
+    boolean existsByParentTaskIdAndStatusNotIn(Long parentTaskId, Collection<TaskStatus> statuses);
+
     @Query("""
             SELECT new com.fluxora.dto.TaskStatisticsResponse(
                 COUNT(t),

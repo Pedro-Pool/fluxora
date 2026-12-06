@@ -31,6 +31,13 @@ public class Task {
     @Column(nullable = false, length = 20)
     private TaskPriority priority = TaskPriority.MEDIUM;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_task_id")
+    private Task parentTask;
+
+    @OneToMany(mappedBy = "parentTask")
+    private Set<Task> subtasks = new HashSet<>();
+
     private LocalDate dueDate;
 
     @Column(nullable = false, updatable = false)
@@ -86,6 +93,7 @@ public class Task {
     protected void onUpdate(){
         updateAt = LocalDateTime.now();
     }
+
     public void updateDetails(String title, String description){
         this.title = requireTitle(title);
         this.description = description;
@@ -143,7 +151,26 @@ public class Task {
         categories.remove(category);
     }
 
+    public void addSubtask(Task subtask){
+        if (subtask == null){
+            throw new IllegalArgumentException("Subtask cannot be null");
+        }
+        if (this.parentTask != null){
+            throw new IllegalStateException("A subtask cannot have subtask");
+        }
+        if (subtask == this){
+            throw new IllegalArgumentException("A task cannot be its own subtask");
+        }
+        if (subtask.parentTask != null){
+            throw new IllegalStateException("Subtask already has a parent task");
+        }
+        if (this.id != null && this.id.equals(subtask.id)){
+            throw new IllegalArgumentException("A task cannot be its own subtask");
+        }
 
+        this.subtasks.add(subtask);
+        subtask.parentTask = this;
+    }
 
     private String requireTitle(String title){
         if (title == null || title.isBlank()){
@@ -175,6 +202,14 @@ public class Task {
 
     public TaskPriority getPriority(){
         return priority;
+    }
+
+    public Task getParentTask() {
+        return parentTask;
+    }
+
+    public Set<Task> getSubtasks() {
+        return subtasks;
     }
 
     public LocalDate getDueDate(){

@@ -154,4 +154,56 @@ class TaskTest {
 
         assertEquals(creator, task.getCreatedBy());
     }
+    @Test
+    @DisplayName("Should add a subtask correctly")
+    void test_14() {
+        Task parent = new Task("Task principal", null);
+        Task subtask = new Task("SubTask", null);
+
+        parent.addSubtask(subtask);
+
+        assertEquals(1, parent.getSubtasks().size());
+        assertEquals(parent, subtask.getParentTask());
+    }
+
+    @Test
+    @DisplayName("Should prevent adding a null subtask")
+    void test_15() {
+        Task parent = new Task("task principal", null);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> parent.addSubtask(null)
+        );
+    }
+
+    @Test
+    @DisplayName("Should prevent a subtask from having nested subtasks")
+    void test_16() {
+        Task parent = new Task("Task principal", null);
+        Task subtask = new Task("SubTask", null);
+        Task nestedSubtask = new Task("SubTask nestled", null);
+
+        parent.addSubtask(subtask);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> subtask.addSubtask(nestedSubtask)
+        );
+    }
+
+    @Test
+    @DisplayName("Should prevent a subtask from having multiple parent tasks")
+    void test_17() {
+        Task parent1 = new Task("Task principal 1", null);
+        Task parent2 = new Task("Task principal 2", null);
+        Task subtask = new Task("SubTask", null);
+
+        parent1.addSubtask(subtask);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> parent2.addSubtask(subtask)
+        );
+    }
 }
