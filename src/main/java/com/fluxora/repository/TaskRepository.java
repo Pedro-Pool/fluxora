@@ -218,4 +218,14 @@ public interface TaskRepository extends JpaRepository<Task, Long>{
             @Param("statuses") Collection<TaskStatus> statuses,
             Pageable pageable
     );
+
+    @Query("""
+            SELECT t
+            FROM Task t
+            LEFT JOIN FETCH t.subtasks
+            WHERE t.id = :taskId
+            """)
+    Optional<Task> findByIdWithSubtasks(
+            @Param("taskId") Long taskId
+    );
 }

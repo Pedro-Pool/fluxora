@@ -1,5 +1,6 @@
 package com.fluxora.controller;
 
+import com.fluxora.dto.SubtaskRequest;
 import com.fluxora.entity.*;
 import com.fluxora.enums.ProjectRole;
 import com.fluxora.enums.TaskHistoryAction;
@@ -66,6 +67,9 @@ class   TaskAuthorizationIntegrationTest {
 
     @Autowired
     private TaskHistoryRepository taskHistoryRepository;
+
+    @Autowired
+    private SubtaskService subtaskService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -702,8 +706,8 @@ class   TaskAuthorizationIntegrationTest {
                         .getContent();
 
         assertEquals(1, histories.size());
-        assertEquals(taskA.getId(), histories.get(0).getTask().getId());
-        assertEquals(TaskHistoryAction.CREATED, histories.get(0).getAction());
+        assertEquals(taskA.getId(), histories.getFirst().getTask().getId());
+        assertEquals(TaskHistoryAction.CREATED, histories.getFirst().getAction());
     }
     @Test
     @DisplayName("Should not register history when no task field changes")
@@ -726,7 +730,7 @@ class   TaskAuthorizationIntegrationTest {
                         .getContent();
 
         assertEquals(1, histories.size());
-        assertEquals(TaskHistoryAction.CREATED, histories.get(0).getAction());
+        assertEquals(TaskHistoryAction.CREATED, histories.getFirst().getAction());
     }
     @Test
     @DisplayName("Should register history when assigning and removing an assignee")
@@ -908,5 +912,64 @@ class   TaskAuthorizationIntegrationTest {
         mockMvc.perform(get("/api/projects/{projectId}/history", projectA.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Should delete parent task and subtasks while preserving deletion history")
+    void test_34() throws Exception {
+        Long parentId = taskA.getId();
+
+        var subtask1 = subtaskService.create(
+                parentId,
+                new SubtaskRequest("Subtask 1", "Description 1"),
+                userA.getEmail()
+        );
+
+        var subtask2 = subtaskService.create(
+                parentId,
+                new SubtaskRequest("Subtask 2", "Description 2"),
+                userA.getEmail()
+        );
+
+        mockMvc.perform(delete("/api/tasks/{id}", parentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isNoContent());
+
+        assertTrue(taskRepository.findById(parentId).isEmpty());
+        assertTrue(taskRepository.findById(subtask1.id()).isEmpty());
+        assertTrue(taskRepository.findById(subtask2.id()).isEmpty());
+
+        var history = taskHistoryRepository.findAllByProjectId(
+                projectA.getId(), Pageable.unpaged());
+
+        List<TaskHistory> deletionHistories = history.getContent().stream()
+                .filter(h -> h.getAction() == TaskHistoryAction.DELETED)
+                .toList();
+
+        assertEquals(3, deletionHistories.size());
+
+        assertTrue(deletionHistories.stream()
+                .allMatch(h -> h.getTask() == null));
+    }
+    @Test
+    @DisplayName("Should delete task without subtasks and preserve its history")
+    void test_35() throws Exception {
+        Long taskId = taskA.getId();
+
+        mockMvc.perform(delete("/api/tasks/{id}", taskId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isNoContent());
+
+        assertTrue(taskRepository.findById(taskId).isEmpty());
+
+        var history = taskHistoryRepository.findAllByProjectId(
+                projectA.getId(), Pageable.unpaged());
+
+        List<TaskHistory> deletionHistories = history.getContent().stream()
+                .filter(h -> h.getAction() == TaskHistoryAction.DELETED)
+                .toList();
+
+        assertEquals(1, deletionHistories.size());
+        assertNull(deletionHistories.getFirst().getTask());
     }
 }

@@ -2,12 +2,13 @@ package com.fluxora.service;
 
 import com.fluxora.dto.SubtaskRequest;
 import com.fluxora.dto.SubtaskResponse;
+import com.fluxora.dto.SubtaskUpdateRequest;
 import com.fluxora.entity.*;
-import com.fluxora.enums.ProjectRole;
 import com.fluxora.enums.TaskHistoryAction;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
 import com.fluxora.exception.TaskNotFoundException;
+import com.fluxora.repository.ProjectMemberRepository;
 import com.fluxora.repository.TaskHistoryRepository;
 import com.fluxora.repository.TaskRepository;
 import com.fluxora.repository.UserRepository;
@@ -45,6 +46,9 @@ class SubtaskServiceTest {
 
     @Mock
     private TaskHistoryRepository taskHistoryRepository;
+
+    @Mock
+    private ProjectMemberRepository projectMemberRepository;
 
     @InjectMocks
     private SubtaskService subtaskService;
@@ -523,4 +527,567 @@ class SubtaskServiceTest {
         verify(taskRepository, never())
                 .findAllByParentTaskId(anyLong(), any(Pageable.class));
     }
+    @Test
+    @DisplayName("Should update subtask details and register history")
+    void test_16() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        Long subtaskId = 301L;
+
+        Task subtask = new Task("Old title", "Old description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+        subtask.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.LOW,
+                java.time.LocalDate.of(2026, 12, 10)
+        );
+
+        parentTask.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(userRepository.findById(ASSIGNEE_ID))
+                .thenReturn(Optional.of(assignee));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(
+                PROJECT_ID, ASSIGNEE_ID))
+                .thenReturn(true);
+
+        when(taskRepository.existsByParentTaskIdAndStatusNotIn(
+                eq(TASK_ID),
+                anyCollection()
+        )).thenReturn(true);
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                null,
+                TaskPriority.HIGH,
+                java.time.LocalDate.of(2026, 12, 20),
+                ASSIGNEE_ID
+        );
+
+        SubtaskResponse response = subtaskService.update(
+                TASK_ID,
+                subtaskId,
+                request,
+                EMAIL
+        );
+
+        assertEquals("Updated title", response.title());
+        assertEquals("Updated description", response.description());
+        assertEquals(TaskStatus.TODO, response.status());
+        assertEquals(TaskPriority.HIGH, response.priority());
+        assertEquals(
+                java.time.LocalDate.of(2026, 12, 20),
+                response.dueDate()
+        );
+        assertEquals(ASSIGNEE_ID, response.assigneeId());
+        assertEquals(TASK_ID, response.parentTaskId());
+
+        assertEquals(TaskStatus.TODO, parentTask.getStatus());
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository, times(5)).save(captor.capture());
+
+        List<TaskHistory> histories = captor.getAllValues();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getFieldName().equals("title")
+                        && history.getAction() == TaskHistoryAction.UPDATED));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getFieldName().equals("description")
+                        && history.getAction() == TaskHistoryAction.UPDATED));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getFieldName().equals("priority")
+                        && history.getAction() == TaskHistoryAction.UPDATED));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getFieldName().equals("dueDate")
+                        && history.getAction() == TaskHistoryAction.UPDATED));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getFieldName().equals("assignee")
+                        && history.getAction() == TaskHistoryAction.ASSIGNED));
+
+        verify(projectMemberRepository)
+                .existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID);
+    }
+    @Test
+    @DisplayName("Should complete parent task when all subtasks are resolved")
+    void test_17() {
+        parentTask.updatePlanning(
+                TaskStatus.IN_PROGRESS,
+                TaskPriority.MEDIUM,
+                null
+        );
+
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        Long subtaskId = 302L;
+
+        Task subtask = new Task("Subtask", "Description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+        parentTask.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(taskRepository.existsByParentTaskIdAndStatusNotIn(
+                eq(TASK_ID),
+                anyCollection()
+        )).thenReturn(false);
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Subtask",
+                "Description",
+                TaskStatus.DONE,
+                null,
+                null,
+                null
+        );
+
+        SubtaskResponse response = subtaskService.update(
+                TASK_ID,
+                subtaskId,
+                request,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.DONE, response.status());
+        assertEquals(TaskStatus.DONE, parentTask.getStatus());
+
+        assertNotNull(subtask.getCompletedAt());
+        assertNotNull(parentTask.getCompletedAt());
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository, times(2)).save(captor.capture());
+
+        List<TaskHistory> histories = captor.getAllValues();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getTask() == subtask
+                        && history.getAction() == TaskHistoryAction.COMPLETED
+                        && history.getOldValue().equals("TODO")
+                        && history.getNewValue().equals("DONE")
+        ));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getTask() == parentTask
+                        && history.getAction() == TaskHistoryAction.COMPLETED
+                        && history.getOldValue().equals("IN_PROGRESS")
+                        && history.getNewValue().equals("DONE")
+        ));
+    }
+    @Test
+    @DisplayName("Should reopen parent task when a completed subtask is reopened")
+    void test_18() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        parentTask.completed();
+
+        Long subtaskId = 303L;
+
+        Task subtask = new Task("Subtask", "Description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+        subtask.completed();
+
+        parentTask.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(taskRepository.existsByParentTaskIdAndStatusNotIn(
+                eq(TASK_ID),
+                anyCollection()
+        )).thenReturn(true);
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Subtask",
+                "Description",
+                TaskStatus.TODO,
+                null,
+                null,
+                null
+        );
+
+        SubtaskResponse response = subtaskService.update(
+                TASK_ID,
+                subtaskId,
+                request,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.TODO, response.status());
+        assertEquals(TaskStatus.TODO, parentTask.getStatus());
+
+        assertNull(subtask.getCompletedAt());
+        assertNull(parentTask.getCompletedAt());
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository, times(2)).save(captor.capture());
+
+        List<TaskHistory> histories = captor.getAllValues();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getTask() == subtask
+                        && history.getAction() == TaskHistoryAction.REOPENED
+                        && history.getOldValue().equals("DONE")
+                        && history.getNewValue().equals("TODO")
+        ));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getTask() == parentTask
+                        && history.getAction() == TaskHistoryAction.REOPENED
+                        && history.getOldValue().equals("DONE")
+                        && history.getNewValue().equals("TODO")
+        ));
+    }
+    @Test
+    @DisplayName("Should complete parent task when subtask is canceled")
+    void test_19() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        parentTask.updatePlanning(
+                TaskStatus.IN_PROGRESS,
+                TaskPriority.MEDIUM,
+                null
+        );
+
+        Long subtaskId = 304L;
+
+        Task subtask = new Task("Subtask", "Description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+
+        parentTask.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(taskRepository.existsByParentTaskIdAndStatusNotIn(
+                eq(TASK_ID),
+                anyCollection()
+        )).thenReturn(false);
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Subtask",
+                "Description",
+                TaskStatus.CANCELED,
+                null,
+                null,
+                null
+        );
+
+        SubtaskResponse response = subtaskService.update(
+                TASK_ID,
+                subtaskId,
+                request,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.CANCELED, response.status());
+        assertEquals(TaskStatus.DONE, parentTask.getStatus());
+
+        assertNull(subtask.getCompletedAt());
+        assertNotNull(parentTask.getCompletedAt());
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository, times(2)).save(captor.capture());
+
+        List<TaskHistory> histories = captor.getAllValues();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getTask() == subtask
+                        && history.getAction() == TaskHistoryAction.CANCELED
+                        && history.getOldValue().equals("TODO")
+                        && history.getNewValue().equals("CANCELED")
+        ));
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getTask() == parentTask
+                        && history.getAction() == TaskHistoryAction.COMPLETED
+                        && history.getOldValue().equals("IN_PROGRESS")
+                        && history.getNewValue().equals("DONE")
+        ));
+    }
+    @Test
+    @DisplayName("Should not update a subtask that belongs to another parent task")
+    void test_20() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        Long subtaskId = 305L;
+        Long anotherParentId = 200L;
+
+        Task anotherParent = new Task("Another parent", "Description");
+        ReflectionTestUtils.setField(anotherParent, "id", anotherParentId);
+        anotherParent.assignTo(project);
+        anotherParent.setCreatedBy(user);
+
+        Task subtask = new Task("Subtask", "Description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+
+        anotherParent.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                null,
+                null,
+                null
+        );
+
+        assertThrows(TaskNotFoundException.class, () ->
+                subtaskService.update(TASK_ID, subtaskId, request, EMAIL)
+        );
+
+        assertEquals("Subtask", subtask.getTitle());
+        assertEquals(TaskStatus.TODO, subtask.getStatus());
+
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should not update subtask when assignee does not exist")
+    void test_21() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        Long subtaskId = 306L;
+        Long invalidAssigneeId = 999L;
+
+        Task subtask = new Task("Subtask", "Description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+
+        parentTask.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(userRepository.findById(invalidAssigneeId))
+                .thenReturn(Optional.empty());
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                null,
+                null,
+                null,
+                invalidAssigneeId
+        );
+
+        assertThrows(ResponseStatusException.class, () ->
+                subtaskService.update(TASK_ID, subtaskId, request, EMAIL)
+        );
+
+        assertEquals("Subtask", subtask.getTitle());
+        assertNull(subtask.getAssignee());
+
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should not assign subtask to a user who is not a project member")
+    void test_22() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        Long subtaskId = 307L;
+
+        Task subtask = new Task("Subtask", "Description");
+        ReflectionTestUtils.setField(subtask, "id", subtaskId);
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+
+        parentTask.addSubtask(subtask);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(userRepository.findById(ASSIGNEE_ID))
+                .thenReturn(Optional.of(assignee));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID))
+                .thenReturn(false);
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                null,
+                null,
+                null,
+                ASSIGNEE_ID
+        );
+
+        assertThrows(ResponseStatusException.class, () ->
+                subtaskService.update(TASK_ID, subtaskId, request, EMAIL)
+        );
+
+        assertEquals("Subtask", subtask.getTitle());
+        assertNull(subtask.getAssignee());
+
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should not update subtask when authenticated user does not exist")
+    void test_23() {
+        when(userRepository.findByEmail(EMAIL))
+                .thenReturn(Optional.empty());
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                null,
+                null,
+                null
+        );
+
+        assertThrows(ResponseStatusException.class, () ->
+                subtaskService.update(TASK_ID, 308L, request, EMAIL)
+        );
+
+        verify(taskRepository, never())
+                .findByIdAndProjectMemberUserId(anyLong(), anyLong());
+
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should not update subtask when parent task is not found")
+    void test_24() {
+        mockAuthenticatedUser();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(TASK_ID, USER_ID))
+                .thenReturn(Optional.empty());
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                null,
+                null,
+                null
+        );
+
+        assertThrows(TaskNotFoundException.class, () ->
+                subtaskService.update(TASK_ID, 309L, request, EMAIL)
+        );
+
+        verify(taskRepository, never())
+                .findByIdAndProjectMemberUserId(309L, USER_ID);
+
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should not update subtask when subtask is not found")
+    void test_25() {
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        Long subtaskId = 310L;
+
+        when(taskRepository.findByIdAndProjectMemberUserId(subtaskId, USER_ID))
+                .thenReturn(Optional.empty());
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                null,
+                null,
+                null
+        );
+
+        assertThrows(TaskNotFoundException.class, () ->
+                subtaskService.update(TASK_ID, subtaskId, request, EMAIL)
+        );
+
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+
+    @Test
+    @DisplayName("Should preserve canceled parent status when updating a subtask")
+    void test_26() {
+        parentTask.cancel();
+
+        Task subtask = new Task("Subtask", "Description");
+        subtask.assignTo(project);
+        subtask.setCreatedBy(user);
+        parentTask.addSubtask(subtask);
+
+        ReflectionTestUtils.setField(subtask, "id", 200L);
+
+        SubtaskUpdateRequest request = new SubtaskUpdateRequest(
+                "Updated subtask",
+                "Updated description",
+                null,
+                null,
+                null,
+                ASSIGNEE_ID
+        );
+
+        mockAuthenticatedUser();
+        mockParentTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(200L, USER_ID))
+                .thenReturn(Optional.of(subtask));
+
+        when(userRepository.findById(ASSIGNEE_ID))
+                .thenReturn(Optional.of(assignee));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID))
+                .thenReturn(true);
+
+        when(taskRepository.existsByParentTaskIdAndStatusNotIn(
+                TASK_ID,
+                List.of(TaskStatus.DONE, TaskStatus.CANCELED)
+        )).thenReturn(false);
+
+        SubtaskResponse response = subtaskService.update(
+                TASK_ID,
+                200L,
+                request,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.CANCELED, parentTask.getStatus());
+        assertEquals("Updated subtask", response.title());
+
+        verify(taskHistoryRepository, never()).save(argThat(history ->
+                history.getTask() != null
+                        && history.getTask().getId().equals(TASK_ID)
+                        && ("COMPLETED".equals(history.getAction().name())
+                        || "REOPENED".equals(history.getAction().name()))
+        ));
+    }
+
 }

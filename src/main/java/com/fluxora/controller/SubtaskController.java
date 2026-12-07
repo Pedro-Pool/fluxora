@@ -1,8 +1,8 @@
 package com.fluxora.controller;
 
-
 import com.fluxora.dto.SubtaskRequest;
 import com.fluxora.dto.SubtaskResponse;
+import com.fluxora.dto.SubtaskUpdateRequest;
 import com.fluxora.service.SubtaskService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -48,5 +48,22 @@ public class SubtaskController {
         );
 
         return ResponseEntity.ok(subtask);
+    }
+
+    @PutMapping("/{subtaskId}")
+    public ResponseEntity<SubtaskResponse> update(
+            @PathVariable Long taskId,
+            @PathVariable Long subtaskId,
+            @Valid @RequestBody SubtaskUpdateRequest request,
+            Authentication authentication
+    ) {
+        SubtaskResponse response = subtaskService.update(
+                taskId,
+                subtaskId,
+                request,
+                authentication.getName()
+        );
+
+        return ResponseEntity.ok(response);
     }
 }

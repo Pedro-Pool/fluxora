@@ -4,8 +4,10 @@ package com.fluxora.controller;
 import com.fluxora.config.JwtAuthenticationFilter;
 import com.fluxora.dto.SubtaskRequest;
 import com.fluxora.dto.SubtaskResponse;
+import com.fluxora.dto.SubtaskUpdateRequest;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
+import com.fluxora.exception.TaskNotFoundException;
 import com.fluxora.service.SubtaskService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,8 +28,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(SubtaskController.class)
@@ -305,6 +306,335 @@ class SubtaskControllerTest {
                 eq(PARENT_TASK_ID),
                 eq(EMAIL),
                 any(Pageable.class)
+        );
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should update a subtask and return 200 OK")
+    void test_10() throws Exception {
+        SubtaskResponse response = new SubtaskResponse(
+                10L,
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                TaskPriority.HIGH,
+                null,
+                PARENT_TASK_ID,
+                null,
+                null,
+                null,
+                null
+        );
+
+        when(subtaskService.update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        )).thenReturn(response);
+
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": "Updated description",
+                        "status": "IN_PROGRESS",
+                        "priority": "HIGH"
+                    }
+                    """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.title").value("Updated title"))
+                .andExpect(jsonPath("$.description").value("Updated description"))
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andExpect(jsonPath("$.parentTaskId").value(PARENT_TASK_ID));
+
+        verify(subtaskService).update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        );
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject an update with a blank title")
+    void test_11() throws Exception {
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "   ",
+                        "description": "Updated description",
+                        "status": "IN_PROGRESS",
+                        "priority": "HIGH"
+                    }
+                    """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject an update with a title longer than 150 characters")
+    void test_12() throws Exception {
+        String title = "a".repeat(151);
+
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "%s",
+                        "description": "Updated description"
+                    }
+                    """.formatted(title)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject an update with a description longer than 1000 characters")
+    void test_13() throws Exception {
+        String description = "a".repeat(1001);
+
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": "%s"
+                    }
+                    """.formatted(description)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject an update request without a title")
+    void test_14() throws Exception {
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "description": "Updated description",
+                        "status": "IN_PROGRESS",
+                        "priority": "HIGH"
+                    }
+                    """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject an update with an invalid status")
+    void test_15() throws Exception {
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": "Updated description",
+                        "status": "INVALID_STATUS",
+                        "priority": "HIGH"
+                    }
+                    """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject an update with an invalid priority")
+    void test_16() throws Exception {
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": "Updated description",
+                        "status": "IN_PROGRESS",
+                        "priority": "INVALID_PRIORITY"
+                    }
+                    """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should accept an update with a null description")
+    void test_17() throws Exception {
+        SubtaskResponse response = new SubtaskResponse(
+                10L,
+                "Updated title",
+                null,
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                null,
+                PARENT_TASK_ID,
+                null,
+                null,
+                null,
+                null
+        );
+
+        when(subtaskService.update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        )).thenReturn(response);
+
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": null
+                    }
+                    """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Updated title"))
+                .andExpect(jsonPath("$.description").doesNotExist());
+
+        verify(subtaskService).update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        );
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should reject malformed JSON when updating a subtask")
+    void test_18() throws Exception {
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                    """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(subtaskService);
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should return 404 when subtask is not found")
+    void test_19() throws Exception {
+        when(subtaskService.update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        )).thenThrow(new TaskNotFoundException(10L));
+
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": "Updated description"
+                    }
+                    """))
+                .andExpect(status().isNotFound());
+
+        verify(subtaskService).update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        );
+    }
+    @Test
+    @WithMockUser(username = EMAIL)
+    @DisplayName("Should return the status from ResponseStatusException")
+    void test_20() throws Exception {
+        when(subtaskService.update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
+        )).thenThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,
+                "Invalid subtask update"
+        ));
+
+        mockMvc.perform(put(
+                        "/api/tasks/{taskId}/subtasks/{subtaskId}",
+                        PARENT_TASK_ID,
+                        10L
+                )
+                        .principal(authentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                    {
+                        "title": "Updated title",
+                        "description": "Updated description"
+                    }
+                    """))
+                .andExpect(status().isBadRequest());
+
+        verify(subtaskService).update(
+                eq(PARENT_TASK_ID),
+                eq(10L),
+                any(SubtaskUpdateRequest.class),
+                eq(EMAIL)
         );
     }
 }

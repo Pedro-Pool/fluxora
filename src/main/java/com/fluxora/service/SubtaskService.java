@@ -284,6 +284,10 @@ public class SubtaskService {
 
         TaskStatus oldStatus = parentTask.getStatus();
 
+        if (oldStatus == TaskStatus.CANCELED){
+            return;
+        }
+
         if (!hasPendingSubtasks && oldStatus != TaskStatus.DONE){
             parentTask.completed();
         } else if (hasPendingSubtasks && oldStatus == TaskStatus.DONE) {
@@ -292,7 +296,7 @@ public class SubtaskService {
 
         TaskStatus newStatus = parentTask.getStatus();
 
-        if (Objects.equals(oldStatus, newStatus)){
+        if (!Objects.equals(oldStatus, newStatus)){
             TaskHistoryAction action = newStatus == TaskStatus.DONE
                     ? TaskHistoryAction.COMPLETED
                     : TaskHistoryAction.REOPENED;

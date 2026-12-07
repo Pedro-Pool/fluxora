@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -335,9 +336,27 @@ public class TaskService {
     @Transactional
     public void delete(Long id, String email){
         User user = findUserByEmail(email);
-        Task task = findTaskByIdAndMember(id, user.getId());
+        Task task = taskRepository.findByIdAndProjectMemberUserId(id, user.getId())
+                .orElseThrow(() -> new TaskNotFoundException(id));
 
-        TaskHistory history = new TaskHistory(
+        task = taskRepository.findByIdWithSubtasks(task.getId())
+                .orElseThrow(() -> new TaskNotFoundException(id));
+
+        List<TaskHistory> histories = new ArrayList<>();
+
+        for (Task subtask : task.getSubtasks()) {
+            histories.add(new TaskHistory(
+                    subtask.getProject(),
+                    subtask,
+                    user,
+                    TaskHistoryAction.DELETED,
+                    null,
+                    null,
+                    null
+            ));
+        }
+
+        histories.add(new TaskHistory(
                 task.getProject(),
                 task,
                 user,
@@ -345,13 +364,13 @@ public class TaskService {
                 null,
                 null,
                 null
-        );
+        ));
 
-        taskHistoryRepository.saveAndFlush(history);
+        taskHistoryRepository.saveAllAndFlush(histories);
 
-        entityManager.detach(history);
+        entityManager.clear();
 
-        taskRepository.delete(task);
+        taskRepository.deleteById(id);
     }
 
     private User findUserByEmail(String email){

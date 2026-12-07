@@ -11,6 +11,7 @@ import com.fluxora.repository.TaskHistoryRepository;
 import com.fluxora.repository.TaskRepository;
 import com.fluxora.exception.TaskNotFoundException;
 import com.fluxora.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,9 @@ class TaskServiceTest {
     @Mock
     private TaskHistoryRepository taskHistoryRepository;
 
+    @Mock
+    private EntityManager entityManager;
+
     @InjectMocks
     private TaskService taskService;
 
@@ -80,6 +84,16 @@ class TaskServiceTest {
 
         when(projectMemberRepository.findByProjectIdAndUserId(PROJECT_ID, USER_ID))
                 .thenReturn(Optional.of(membership));
+    }
+    private Task createTask(){
+        Task task = new Task("Old title", "Old description");
+
+        ReflectionTestUtils.setField(task, "id", 1L);
+
+        task.assignTo(project);
+        task.setCreatedBy(user);
+
+        return task;
     }
 
 
@@ -194,19 +208,25 @@ class TaskServiceTest {
         assertTrue(completedTask.isCompleted());
     }
     @Test
-    @DisplayName("should delete the task")
-    void test_06(){
+    @DisplayName("Should delete the task")
+    void test_06() {
         mockAuthenticatedUser();
 
         Task task = new Task("Study java", null);
         task.assignTo(project);
 
-        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
-        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID)).thenReturn(Optional.of(task));
+        ReflectionTestUtils.setField(task, "id", 1L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findByIdWithSubtasks(1L))
+                .thenReturn(Optional.of(task));
 
         taskService.delete(1L, EMAIL);
 
-        verify(taskRepository).delete(task);
+        verify(taskRepository).deleteById(1L);
+        verify(entityManager).clear();
     }
     @Test
     @DisplayName("Should not allow a user to access another user's task")
@@ -1179,16 +1199,6 @@ class TaskServiceTest {
 
         verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
     }
-    private Task createTask(){
-        Task task = new Task("Old title", "Old description");
-
-        ReflectionTestUtils.setField(task, "id", 1L);
-
-        task.assignTo(project);
-        task.setCreatedBy(user);
-
-        return task;
-    }
     @Test
     @DisplayName("Should register history when updating task title")
     void test_43() {
@@ -1962,14 +1972,19 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(taskRepository.findByIdWithSubtasks(task.getId()))
+                .thenReturn(Optional.of(task));
+
         taskService.delete(1L, EMAIL);
 
-        ArgumentCaptor<TaskHistory> captor =
-                ArgumentCaptor.forClass(TaskHistory.class);
+        ArgumentCaptor<List<TaskHistory>> captor =
+                ArgumentCaptor.forClass(List.class);
 
-        verify(taskHistoryRepository).saveAndFlush(captor.capture());
+        verify(taskHistoryRepository).saveAllAndFlush(captor.capture());
 
-        TaskHistory history = captor.getValue();
+        assertEquals(1, captor.getValue().size());
+
+        TaskHistory history = captor.getValue().getFirst();
 
         assertEquals(TaskHistoryAction.DELETED, history.getAction());
         assertNull(history.getFieldName());
@@ -1978,6 +1993,82 @@ class TaskServiceTest {
         assertSame(task, history.getTask());
         assertSame(user, history.getUser());
 
-        verify(taskRepository).delete(task);
+        verify(taskRepository).deleteById(1L);
+        verify(entityManager).clear();
+    }
+    @Test
+    @DisplayName("Should register deletion history for parent task and its subtasks")
+    void test_66() {
+        Task parentTask = createTask();
+        Task subtask1 = createTask();
+        Task subtask2 = createTask();
+
+        ReflectionTestUtils.setField(subtask1, "id", 2L);
+        ReflectionTestUtils.setField(subtask2, "id", 3L);
+
+        parentTask.addSubtask(subtask1);
+        parentTask.addSubtask(subtask2);
+
+        mockAuthenticatedUser();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(parentTask));
+
+        when(taskRepository.findByIdWithSubtasks(1L))
+                .thenReturn(Optional.of(parentTask));
+
+        taskService.delete(1L, EMAIL);
+
+        ArgumentCaptor<List<TaskHistory>> captor =
+                ArgumentCaptor.forClass(List.class);
+
+        verify(taskHistoryRepository).saveAllAndFlush(captor.capture());
+
+        List<TaskHistory> histories = captor.getValue();
+
+        assertEquals(3, histories.size());
+
+        assertTrue(histories.stream()
+                .allMatch(history -> history.getAction() == TaskHistoryAction.DELETED));
+
+        assertTrue(histories.stream()
+                .anyMatch(history -> history.getTask() == parentTask));
+
+        assertTrue(histories.stream()
+                .anyMatch(history -> history.getTask() == subtask1));
+
+        assertTrue(histories.stream()
+                .anyMatch(history -> history.getTask() == subtask2));
+
+        verify(taskRepository).deleteById(1L);
+        verify(entityManager).clear();
+    }
+    @Test
+    @DisplayName("Should register only one deletion history when task has no subtasks")
+    void test_67() {
+        Task task = createTask();
+        mockAuthenticatedUser();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findByIdWithSubtasks(1L))
+                .thenReturn(Optional.of(task));
+
+        taskService.delete(1L, EMAIL);
+
+        ArgumentCaptor<List<TaskHistory>> captor =
+                ArgumentCaptor.forClass(List.class);
+
+        verify(taskHistoryRepository).saveAllAndFlush(captor.capture());
+
+        List<TaskHistory> histories = captor.getValue();
+
+        assertEquals(1, histories.size());
+        assertEquals(TaskHistoryAction.DELETED, histories.getFirst().getAction());
+        assertSame(task, histories.getFirst().getTask());
+
+        verify(taskRepository).deleteById(1L);
+        verify(entityManager).clear();
     }
 }
