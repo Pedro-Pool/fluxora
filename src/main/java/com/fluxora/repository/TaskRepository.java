@@ -228,4 +228,15 @@ public interface TaskRepository extends JpaRepository<Task, Long>{
     Optional<Task> findByIdWithSubtasks(
             @Param("taskId") Long taskId
     );
+
+    @Query("""
+            SELECT t
+            FROM Task t
+            WHERE t.recurrenceSeries.id = :seriesId
+                AND t.recurrenceSequence = :sequence
+            """)
+    Optional<Task> findByRecurrenceSeriesIdAndSequence(
+            @Param("seriesId") Long seriesId,
+            @Param("sequence") Integer sequence
+    );
 }

@@ -373,6 +373,7 @@ class SubtaskServiceTest {
         parentTask.updatePlanning(
                 TaskStatus.IN_PROGRESS,
                 TaskPriority.MEDIUM,
+                null,
                 null
         );
 
@@ -542,7 +543,8 @@ class SubtaskServiceTest {
         subtask.updatePlanning(
                 TaskStatus.TODO,
                 TaskPriority.LOW,
-                java.time.LocalDate.of(2026, 12, 10)
+                java.time.LocalDate.of(2026, 12, 10),
+                null
         );
 
         parentTask.addSubtask(subtask);
@@ -627,6 +629,7 @@ class SubtaskServiceTest {
         parentTask.updatePlanning(
                 TaskStatus.IN_PROGRESS,
                 TaskPriority.MEDIUM,
+                null,
                 null
         );
 
@@ -770,6 +773,7 @@ class SubtaskServiceTest {
         parentTask.updatePlanning(
                 TaskStatus.IN_PROGRESS,
                 TaskPriority.MEDIUM,
+                null,
                 null
         );
 

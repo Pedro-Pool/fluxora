@@ -1,11 +1,9 @@
 package com.fluxora.controller;
 
+import com.fluxora.dto.RecurrenceRequest;
 import com.fluxora.dto.SubtaskRequest;
 import com.fluxora.entity.*;
-import com.fluxora.enums.ProjectRole;
-import com.fluxora.enums.TaskHistoryAction;
-import com.fluxora.enums.TaskPriority;
-import com.fluxora.enums.TaskStatus;
+import com.fluxora.enums.*;
 import com.fluxora.repository.*;
 import com.fluxora.service.*;
 import org.junit.jupiter.api.AfterEach;
@@ -19,19 +17,27 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class   TaskAuthorizationIntegrationTest {
+class TaskAuthorizationIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
@@ -66,10 +72,16 @@ class   TaskAuthorizationIntegrationTest {
     private ProjectMemberRepository projectMemberRepository;
 
     @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @MockitoSpyBean
     private TaskHistoryRepository taskHistoryRepository;
 
     @Autowired
     private SubtaskService subtaskService;
+
+    @Autowired
+    private RecurrenceSeriesRepository recurrenceSeriesRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -109,6 +121,8 @@ class   TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
+                null,
+                null,
                 userA.getEmail());
 
         taskB = taskService.create(
@@ -117,6 +131,8 @@ class   TaskAuthorizationIntegrationTest {
                 "test",
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
+                null,
+                null,
                 null,
                 null,
                 userB.getEmail());
@@ -187,6 +203,32 @@ class   TaskAuthorizationIntegrationTest {
         if (userC != null && userC.getId() != null) {
             userRepository.delete(userC);
         }
+    }
+
+    private void addCategoryToTask(Long taskId, Category category) {
+        TransactionTemplate transactionTemplate =
+                new TransactionTemplate(transactionManager);
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task task = taskRepository.findById(taskId)
+                    .orElseThrow();
+
+            task.addCategory(category);
+            taskRepository.save(task);
+        });
+    }
+    private Set<Long> getTaskCategoryIds(Long taskId) {
+        TransactionTemplate transactionTemplate =
+                new TransactionTemplate(transactionManager);
+
+        return transactionTemplate.execute(status -> {
+            Task task = taskRepository.findById(taskId)
+                    .orElseThrow();
+
+            return task.getCategories().stream()
+                    .map(Category::getId)
+                    .collect(java.util.stream.Collectors.toSet());
+        });
     }
 
     @Test
@@ -972,4 +1014,786 @@ class   TaskAuthorizationIntegrationTest {
         assertEquals(1, deletionHistories.size());
         assertNull(deletionHistories.getFirst().getTask());
     }
+
+    @Test
+    @DisplayName("Should rollback task completion when next occurrence history creation fails")
+    void test_36() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task recurringTask = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = jdbcTemplate.queryForObject(
+                "SELECT recurrence_series_id FROM tasks WHERE id = ?",
+                Long.class,
+                recurringTask.getId()
+        );
+
+        assertNotNull(seriesId);
+
+        doThrow(new IllegalStateException("Simulated history creation failure"))
+                .when(taskHistoryRepository)
+                .save(argThat(history ->
+                        history.getAction() == TaskHistoryAction.CREATED
+                ));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> taskService.complete(recurringTask.getId(), userA.getEmail())
+        );
+
+        Task persistedTask = taskRepository.findById(recurringTask.getId())
+                .orElseThrow();
+
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository
+                .findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(TaskStatus.TODO, persistedTask.getStatus());
+        assertFalse(persistedTask.isNextOccurrenceGenerated());
+
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty()
+        );
+
+        assertTrue(
+                taskHistoryRepository.findAllByTaskId(
+                                recurringTask.getId(),
+                                Pageable.unpaged()
+                        ).getContent().stream()
+                        .noneMatch(history ->
+                                history.getAction() == TaskHistoryAction.COMPLETED)
+        );
+    }
+
+    @Test
+    @DisplayName("Should generate next occurrence when recurring task is completed")
+    void test_37() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task recurringTask = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.HIGH,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = recurringTask.getRecurrenceSeries().getId();
+
+        Task completedTask = taskService.complete(
+                recurringTask.getId(),
+                userA.getEmail()
+        );
+
+        Task nextOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        RecurrenceSeries series = recurrenceSeriesRepository
+                .findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(TaskStatus.DONE, completedTask.getStatus());
+
+        assertEquals(2, series.getOccurrencesCreated());
+
+        assertEquals(2, nextOccurrence.getRecurrenceSequence());
+        assertEquals(startDate.plusDays(1), nextOccurrence.getDueDate());
+
+        assertEquals("Recurring task", nextOccurrence.getTitle());
+        assertEquals("Description", nextOccurrence.getDescription());
+        assertEquals(TaskPriority.HIGH, nextOccurrence.getPriority());
+
+        assertEquals(userA.getId(), nextOccurrence.getCreatedBy().getId());
+
+        assertTrue(completedTask.isNextOccurrenceGenerated());
+
+        assertNotEquals(completedTask.getId(), nextOccurrence.getId());
+
+        assertTrue(
+                taskHistoryRepository.findAllByTaskId(
+                                nextOccurrence.getId(),
+                                Pageable.unpaged()
+                        ).getContent().stream()
+                        .anyMatch(history ->
+                                history.getAction() == TaskHistoryAction.CREATED
+                        )
+        );
+    }
+    @Test
+    @DisplayName("Should not generate duplicate occurrence when completion is repeated")
+    void test_38() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task recurringTask = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = recurringTask.getRecurrenceSeries().getId();
+
+        taskService.complete(recurringTask.getId(), userA.getEmail());
+
+        taskService.complete(recurringTask.getId(), userA.getEmail());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isPresent()
+        );
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 3).isEmpty()
+        );
+
+        RecurrenceSeries series = recurrenceSeriesRepository.findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(2, series.getOccurrencesCreated());
+    }
+    @Test
+    @DisplayName("Should end recurrence series after reaching maximum occurrences")
+    void test_39() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.AFTER_OCCURRENCES,
+                null,
+                3,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        Task secondOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        taskService.complete(secondOccurrence.getId(), userA.getEmail());
+
+        Task thirdOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 3)
+                .orElseThrow();
+
+        RecurrenceSeries series = recurrenceSeriesRepository.findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(3, series.getOccurrencesCreated());
+        assertEquals(RecurrenceSeriesStatus.ENDED, series.getStatus());
+
+        assertTrue(thirdOccurrence.getDueDate().isEqual(startDate.plusDays(2)));
+
+        taskService.complete(thirdOccurrence.getId(), userA.getEmail());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 4).isEmpty()
+        );
+
+        assertEquals(
+                3,
+                recurrenceSeriesRepository.findById(seriesId)
+                        .orElseThrow()
+                        .getOccurrencesCreated()
+        );
+    }
+
+    @Test
+    @DisplayName("Should generate occurrence on the recurrence end date")
+    void test_40() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalDate endDate = startDate.plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.ON_DATE,
+                endDate,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        Task secondOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        RecurrenceSeries series = recurrenceSeriesRepository.findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(endDate, secondOccurrence.getDueDate());
+        assertEquals(2, series.getOccurrencesCreated());
+        assertEquals(RecurrenceSeriesStatus.ACTIVE, series.getStatus());
+    }
+
+    @Test
+    @DisplayName("Should end recurrence series when next date exceeds end date")
+    void test_41() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalDate endDate = startDate.plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.ON_DATE,
+                endDate,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        Task secondOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        taskService.complete(secondOccurrence.getId(), userA.getEmail());
+
+        RecurrenceSeries series = recurrenceSeriesRepository.findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(RecurrenceSeriesStatus.ENDED, series.getStatus());
+        assertEquals(2, series.getOccurrencesCreated());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 3).isEmpty()
+        );
+    }
+
+    @Test
+    @DisplayName("Should not generate occurrence for canceled recurrence series")
+    void test_42() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        RecurrenceSeries series = recurrenceSeriesRepository.findById(seriesId)
+                .orElseThrow();
+
+        series.cancel();
+        recurrenceSeriesRepository.save(series);
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository
+                .findById(seriesId)
+                .orElseThrow();
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId())
+                .orElseThrow();
+
+        assertEquals(RecurrenceSeriesStatus.CANCELED, persistedSeries.getStatus());
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+        assertTrue(persistedTask.isNextOccurrenceGenerated());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty()
+        );
+    }
+
+    @Test
+    @DisplayName("Should preserve task details and assignee in next occurrence")
+    void test_43() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Study Java",
+                "Complete Spring Boot exercises",
+                TaskStatus.TODO,
+                TaskPriority.HIGH,
+                startDate,
+                null,
+                userC.getId(),
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        Task nextOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        assertEquals("Study Java", nextOccurrence.getTitle());
+        assertEquals("Complete Spring Boot exercises", nextOccurrence.getDescription());
+        assertEquals(TaskPriority.HIGH, nextOccurrence.getPriority());
+        assertEquals(userC.getId(), nextOccurrence.getAssignee().getId());
+    }
+
+    @Test
+    @DisplayName("Should copy categories to next occurrence")
+    void test_44() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Study Java",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        addCategoryToTask(firstOccurrence.getId(), categoryA);
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        Task nextOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        assertEquals(
+                Set.of(categoryA.getId()),
+                getTaskCategoryIds(nextOccurrence.getId())
+        );
+    }
+
+    @Test
+    @DisplayName("Should preserve planned time in next occurrence")
+    void test_45() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalTime startTime = LocalTime.of(9, 30);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                startTime,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Morning meeting",
+                "Daily meeting",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                startTime,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        Task nextOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        assertEquals(startDate.plusDays(1), nextOccurrence.getDueDate());
+        assertEquals(startTime, nextOccurrence.getDueTime());
+    }
+
+    @Test
+    @DisplayName("Should register next occurrence history with user who completed previous occurrence")
+    void test_46() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        projectMemberRepository.save(
+                new ProjectMember(projectA, userB, ProjectRole.MEMBER)
+        );
+
+        taskService.complete(firstOccurrence.getId(), userB.getEmail());
+
+        Task nextOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        List<TaskHistory> histories = taskHistoryRepository
+                .findAllByTaskId(nextOccurrence.getId(), Pageable.unpaged())
+                .getContent();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getAction() == TaskHistoryAction.CREATED
+                        && history.getUser().getId().equals(userB.getId())
+        ));
+    }
+
+    @Test
+    @DisplayName("Should preserve original series creator in next occurrence")
+    void test_47() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        projectMemberRepository.save(
+                new ProjectMember(projectA, userB, ProjectRole.MEMBER)
+        );
+
+        taskService.complete(firstOccurrence.getId(), userB.getEmail());
+
+        Task nextOccurrence = taskRepository
+                .findByRecurrenceSeriesIdAndSequence(seriesId, 2)
+                .orElseThrow();
+
+        assertEquals(userA.getId(), nextOccurrence.getCreatedBy().getId());
+        assertEquals(userA.getId(),
+                recurrenceSeriesRepository.findById(seriesId)
+                        .orElseThrow()
+                        .getCreatedBy()
+                        .getId());
+    }
+
+    @Test
+    @DisplayName("Should not generate next occurrence for non-recurring task")
+    void test_48() {
+        Task task = taskService.create(
+                projectA.getId(),
+                "Regular task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null,
+                null,
+                null,
+                userA.getEmail()
+        );
+
+        taskService.complete(task.getId(), userA.getEmail());
+
+        Task persistedTask = taskRepository.findById(task.getId())
+                .orElseThrow();
+
+        assertNull(persistedTask.getRecurrenceSeries());
+        assertFalse(persistedTask.isNextOccurrenceGenerated());
+    }
+
+    @Test
+    @DisplayName("Should not generate occurrence when completing an already completed task")
+    void test_49() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isPresent()
+        );
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 3).isEmpty()
+        );
+
+        assertEquals(
+                2,
+                recurrenceSeriesRepository.findById(seriesId)
+                        .orElseThrow()
+                        .getOccurrencesCreated()
+        );
+    }
+
+    @Test
+    @DisplayName("Should not generate next occurrence for ended recurrence series")
+    void test_50() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        RecurrenceSeries series = recurrenceSeriesRepository.findById(seriesId)
+                .orElseThrow();
+
+        series.end();
+        recurrenceSeriesRepository.save(series);
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository
+                .findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(RecurrenceSeriesStatus.ENDED, persistedSeries.getStatus());
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty()
+        );
+    }
+
 }

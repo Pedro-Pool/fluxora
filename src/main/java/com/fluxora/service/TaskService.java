@@ -1,15 +1,14 @@
 package com.fluxora.service;
 
+import com.fluxora.dto.RecurrenceRequest;
 import com.fluxora.dto.TaskStatisticsResponse;
 import com.fluxora.entity.*;
 import com.fluxora.enums.TaskHistoryAction;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
-import com.fluxora.repository.ProjectMemberRepository;
-import com.fluxora.repository.TaskHistoryRepository;
-import com.fluxora.repository.TaskRepository;
+import com.fluxora.repository.*;
 import com.fluxora.exception.TaskNotFoundException;
-import com.fluxora.repository.UserRepository;
+import com.fluxora.service.recurrence.RecurrenceService;
 import jakarta.persistence.EntityManager;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -31,18 +31,24 @@ public class TaskService {
     private final UserRepository userRepository;
     private final TaskHistoryRepository taskHistoryRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final RecurrenceSeriesRepository recurrenceSeriesRepository;
+    private final RecurrenceService recurrenceService;
     private final EntityManager entityManager;
 
     public TaskService(TaskRepository taskRepository,
                        UserRepository userRepository,
                        TaskHistoryRepository taskHistoryRepository,
                        ProjectMemberRepository projectMemberRepository,
+                       RecurrenceSeriesRepository recurrenceSeriesRepository,
+                       RecurrenceService recurrenceService,
                        EntityManager entityManager){
 
         this.userRepository = userRepository;
         this.taskRepository = taskRepository;
         this.taskHistoryRepository = taskHistoryRepository;
         this.projectMemberRepository = projectMemberRepository;
+        this.recurrenceSeriesRepository = recurrenceSeriesRepository;
+        this.recurrenceService = recurrenceService;
         this.entityManager = entityManager;
     }
     public Page<Task> findAll(
@@ -133,7 +139,9 @@ public class TaskService {
                        TaskStatus status,
                        TaskPriority priority,
                        LocalDate dueDate,
+                       LocalTime dueTime,
                        Long assigneeId,
+                       RecurrenceRequest recurrence,
                        String email){
 
         User user = findUserByEmail(email);
@@ -151,12 +159,44 @@ public class TaskService {
         task.assignTo(project);
         task.setCreatedBy(user);
         task.assignTo(assignee);
-        task.updatePlanning(status, priority, dueDate);
+        task.updatePlanning(status, priority, dueDate, dueTime);
 
         if (status == TaskStatus.DONE){
             task.completed();
         }else if (status == TaskStatus.CANCELED){
             task.cancel();
+        }
+
+        if (recurrence != null) {
+            if (status == TaskStatus.DONE || status == TaskStatus.CANCELED) {
+                throw new IllegalArgumentException(
+                        "Recurring tasks cannot be created with DONE or CANCELED status");
+            }
+
+            if (dueDate == null) {
+                throw new IllegalArgumentException("Due date is mandatory for recurring tasks");
+            }
+            if (!dueDate.equals(recurrence.startDate())) {
+                throw new IllegalArgumentException("Task due date must match recurrence start date");
+            }
+
+            RecurrenceSeries recurrenceSeries = new RecurrenceSeries(
+                    project,
+                    user,
+                    recurrence.frequency(),
+                    recurrence.intervalValue(),
+                    recurrence.startDate(),
+                    recurrence.startTime(),
+                    recurrence.timezone(),
+                    recurrence.endType(),
+                    recurrence.endDate(),
+                    recurrence.maxOccurrences(),
+                    recurrence.weekDays()
+            );
+
+            recurrenceSeries = recurrenceSeriesRepository.save(recurrenceSeries);
+
+            task.associateWithRecurrenceSeries(recurrenceSeries, 1);
         }
 
         Task savedTask = taskRepository.save(task);
@@ -227,7 +267,7 @@ public class TaskService {
             );
         }
 
-        task.updatePlanning(status, priority, dueDate);
+        task.updatePlanning(status, priority, dueDate, null);
 
         if (status == TaskStatus.DONE){
             task.completed();
@@ -236,7 +276,7 @@ public class TaskService {
         } else if (status == TaskStatus.TODO || status == TaskStatus.IN_PROGRESS){
             task.reopen();
             if (status == TaskStatus.IN_PROGRESS){
-                task.updatePlanning(status, priority, dueDate);
+                task.updatePlanning(status, priority, dueDate, null);
             }
         }
 
@@ -418,7 +458,9 @@ public class TaskService {
 
         TaskStatus currentStatus = task.getStatus();
 
-        if (!Objects.equals(oldStatus, currentStatus)){
+        boolean statusChanged = !Objects.equals(oldStatus, currentStatus);
+
+        if (statusChanged){
             taskHistoryRepository.save(new TaskHistory(
                     task.getProject(),
                     task,
@@ -428,6 +470,12 @@ public class TaskService {
                     oldStatus != null ? oldStatus.name() : null,
                     currentStatus != null ? currentStatus.name() : null
             ));
+        }
+
+        if (action == TaskHistoryAction.COMPLETED
+        && statusChanged
+        && task.getRecurrenceSeries() != null) {
+            recurrenceService.generateNextOccurrence(task, user);
         }
 
         return task;

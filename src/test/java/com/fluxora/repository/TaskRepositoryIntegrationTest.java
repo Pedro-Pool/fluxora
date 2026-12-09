@@ -99,7 +99,7 @@ class TaskRepositoryIntegrationTest extends AbstractIntegrationTest {
         Task task = new Task(title, "Integration test task");
         task.assignTo(taskProject);
         task.setCreatedBy(owner);
-        task.updatePlanning(status,priority, dueDate);
+        task.updatePlanning(status,priority, dueDate, null);
 
         entityManager.persist(task);
         entityManager.flush();

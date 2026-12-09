@@ -193,7 +193,7 @@ public class SubtaskService {
             ));
         }
 
-        subtask.updatePlanning(request.status(), request.priority(), request.dueDate());
+        subtask.updatePlanning(request.status(), request.priority(), request.dueDate(), null);
 
         if (request.status() == TaskStatus.DONE) {
             subtask.completed();
@@ -205,7 +205,7 @@ public class SubtaskService {
 
             if (request.status() == TaskStatus.IN_PROGRESS) {
                 subtask.updatePlanning(
-                        request.status(), request.priority(), request.dueDate()
+                        request.status(), request.priority(), request.dueDate(), null
                 );
             }
         }

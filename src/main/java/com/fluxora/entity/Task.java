@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -66,6 +67,19 @@ public class Task {
     inverseJoinColumns = @JoinColumn(name = "category_id"))
     private Set<Category> categories = new HashSet<>();
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recurrence_series_id")
+    private RecurrenceSeries recurrenceSeries;
+
+    @Column(name = "recurrence_sequence")
+    private Integer recurrenceSequence;
+
+    @Column(name = "due_time")
+    private LocalTime dueTime;
+
+    @Column(name = "next_occurrence_generated", nullable = false)
+    private boolean nextOccurrenceGenerated = false;
+
     public Task() {}
 
     public Task(String title, String description){
@@ -98,14 +112,21 @@ public class Task {
         this.title = requireTitle(title);
         this.description = description;
     }
-    public void updatePlanning(TaskStatus status, TaskPriority priority, LocalDate dueDate){
+    public void updatePlanning(
+            TaskStatus status,
+            TaskPriority priority,
+            LocalDate dueDate,
+            LocalTime dueTime){
+
         if (status != null){
             this.status = status;
         }
         if (priority != null){
             this.priority = priority;
         }
+
         this.dueDate = dueDate;
+        this.dueTime = dueTime;
     }
     public void assignTo(User assignee){
         this.assignee = assignee;
@@ -119,6 +140,36 @@ public class Task {
         }
 
         this.createdBy = createdBy;
+    }
+
+    public void associateWithRecurrenceSeries(RecurrenceSeries recurrenceSeries, Integer recurrenceSequence) {
+        if (recurrenceSeries == null) {
+            throw new IllegalArgumentException("Recurrence series cannot be null");
+        }
+        if (recurrenceSequence == null || recurrenceSequence <= 0) {
+            throw new IllegalArgumentException("Recurrence sequence must be positive");
+        }
+        if (this.recurrenceSeries != null) {
+            throw new IllegalStateException("Task already belongs to a recurrence series");
+        }
+        if (this.parentTask != null) {
+            throw new IllegalStateException("Subtasks cannot belong to a recurrence series");
+        }
+        Project seriesProject = recurrenceSeries.getProject();
+
+        if (this.project == null || seriesProject == null
+                || (this.project != seriesProject
+                && (this.project.getId() == null
+                || seriesProject.getId() == null
+                || !this.project.getId().equals(seriesProject.getId())))) {
+            throw new IllegalArgumentException("Task and recurrence series must belong to the same project");
+        }
+        if (this.dueDate == null) {
+            throw new IllegalStateException("A recurring task must have a due date");
+        }
+
+        this.recurrenceSeries = recurrenceSeries;
+        this.recurrenceSequence = recurrenceSequence;
     }
 
     public void completed(){
@@ -149,6 +200,10 @@ public class Task {
 
     public void removeCategory(Category category){
         categories.remove(category);
+    }
+
+    public void markNextOccurrenceGenerated() {
+        this.nextOccurrenceGenerated = true;
     }
 
     public void addSubtask(Task subtask){
@@ -238,6 +293,22 @@ public class Task {
 
     public User getCreatedBy() {
         return createdBy;
+    }
+
+    public RecurrenceSeries getRecurrenceSeries() {
+        return recurrenceSeries;
+    }
+
+    public Integer getRecurrenceSequence() {
+        return recurrenceSequence;
+    }
+
+    public LocalTime getDueTime() {
+        return dueTime;
+    }
+
+    public boolean isNextOccurrenceGenerated() {
+        return nextOccurrenceGenerated;
     }
 
     @Override

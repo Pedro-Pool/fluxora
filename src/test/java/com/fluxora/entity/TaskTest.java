@@ -1,5 +1,7 @@
 package com.fluxora.entity;
 
+import com.fluxora.enums.RecurrenceEndType;
+import com.fluxora.enums.RecurrenceFrequency;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
 import org.junit.jupiter.api.DisplayName;
@@ -7,10 +9,35 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class TaskTest {
+
+    private Project createProject() {
+        return new Project("Fluxora Project", "Project description");
+    }
+
+    private RecurrenceSeries createRecurrenceSeries(Project project) {
+        User creator = new User("John", "john@email.com", "password");
+
+        return new RecurrenceSeries(
+                project,
+                creator,
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now(),
+                LocalTime.of(9, 0),
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+    }
+
     @Test
     @DisplayName("Should create a task with a valid title")
     void test_01(){
@@ -88,7 +115,8 @@ class TaskTest {
         task.updatePlanning(
                 TaskStatus.IN_PROGRESS,
                 TaskPriority.HIGH,
-                LocalDate.of(2026, 10, 30));
+                LocalDate.of(2026, 10, 30),
+                null);
 
         assertEquals("Study java", task.getTitle());
         assertEquals("Practice test", task.getDescription());
@@ -204,6 +232,197 @@ class TaskTest {
         assertThrows(
                 IllegalStateException.class,
                 () -> parent2.addSubtask(subtask)
+        );
+    }
+
+    @Test
+    @DisplayName("Should associate task with a recurrence series")
+    void test_18() {
+        Project project = createProject();
+        RecurrenceSeries series = createRecurrenceSeries(project);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(project);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        task.associateWithRecurrenceSeries(series, 1);
+
+        assertEquals(series, task.getRecurrenceSeries());
+        assertEquals(1, task.getRecurrenceSequence());
+    }
+
+    @Test
+    @DisplayName("Should reject null recurrence series")
+    void test_19() {
+        Task task = new Task("Study Java", null);
+
+        task.assignTo(createProject());
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> task.associateWithRecurrenceSeries(null, 1)
+        );
+    }
+
+    @Test
+    @DisplayName("Should reject null recurrence sequence")
+    void test_20() {
+        Project project = createProject();
+        RecurrenceSeries series = createRecurrenceSeries(project);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(project);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> task.associateWithRecurrenceSeries(series, null)
+        );
+    }
+
+    @Test
+    @DisplayName("Should reject zero recurrence sequence")
+    void test_21() {
+        Project project = createProject();
+        RecurrenceSeries series = createRecurrenceSeries(project);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(project);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> task.associateWithRecurrenceSeries(series, 0)
+        );
+    }
+
+    @Test
+    @DisplayName("Should reject negative recurrence sequence")
+    void test_22() {
+        Project project = createProject();
+        RecurrenceSeries series = createRecurrenceSeries(project);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(project);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> task.associateWithRecurrenceSeries(series, -1)
+        );
+    }
+
+    @Test
+    @DisplayName("Should prevent associating task with another recurrence series")
+    void test_23() {
+        Project project = createProject();
+        RecurrenceSeries firstSeries = createRecurrenceSeries(project);
+        RecurrenceSeries secondSeries = createRecurrenceSeries(project);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(project);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        task.associateWithRecurrenceSeries(firstSeries, 1);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> task.associateWithRecurrenceSeries(secondSeries, 2)
+        );
+
+        assertEquals(firstSeries, task.getRecurrenceSeries());
+    }
+
+    @Test
+    @DisplayName("Should prevent associating a subtask with a recurrence series")
+    void test_24() {
+        Project project = createProject();
+        RecurrenceSeries series = createRecurrenceSeries(project);
+
+        Task parent = new Task("Parent task", null);
+        Task subtask = new Task("Subtask", null);
+
+        parent.addSubtask(subtask);
+        subtask.assignTo(project);
+        subtask.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> subtask.associateWithRecurrenceSeries(series, 1)
+        );
+    }
+
+    @Test
+    @DisplayName("Should reject recurrence series from another project")
+    void test_25() {
+        Project taskProject = createProject();
+        Project seriesProject = createProject();
+
+        RecurrenceSeries series = createRecurrenceSeries(seriesProject);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(taskProject);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now(),
+                null
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> task.associateWithRecurrenceSeries(series, 1)
+        );
+    }
+
+    @Test
+    @DisplayName("Should reject recurring task without due date")
+    void test_26() {
+        Project project = createProject();
+        RecurrenceSeries series = createRecurrenceSeries(project);
+
+        Task task = new Task("Study Java", null);
+        task.assignTo(project);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> task.associateWithRecurrenceSeries(series, 1)
         );
     }
 }

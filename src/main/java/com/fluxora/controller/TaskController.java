@@ -45,7 +45,9 @@ public class TaskController {
                 request.status(),
                 request.priority(),
                 request.dueDate(),
+                request.dueTime(),
                 request.assigneeId(),
+                request.recurrence(),
                 authentication.getName());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(TaskResponse.from(task));

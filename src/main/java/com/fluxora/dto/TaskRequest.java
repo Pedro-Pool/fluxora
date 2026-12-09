@@ -2,11 +2,15 @@ package com.fluxora.dto;
 
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
+import com.fluxora.validation.recurrence.ValidTaskRecurrence;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 
+@ValidTaskRecurrence
 public record TaskRequest(
     @NotBlank(message = "The title is mandatory.")
     @Size(max = 150, message = "The title must have a maximum of 150 characters.")
@@ -21,9 +25,14 @@ public record TaskRequest(
 
     LocalDate dueDate,
 
-    Long assigneeId
+    LocalTime dueTime,
+
+    Long assigneeId,
+
+    @Valid
+    RecurrenceRequest recurrence
 ){
     public TaskRequest(String title, String description){
-        this(title, description, null, null, null,null);
+        this(title, description, null, null, null,null,null,null);
     }
 }

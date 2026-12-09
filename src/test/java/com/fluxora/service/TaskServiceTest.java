@@ -1,22 +1,18 @@
 package com.fluxora.service;
 
+import com.fluxora.dto.RecurrenceRequest;
 import com.fluxora.dto.TaskStatisticsResponse;
 import com.fluxora.entity.*;
-import com.fluxora.enums.ProjectRole;
-import com.fluxora.enums.TaskHistoryAction;
-import com.fluxora.enums.TaskPriority;
-import com.fluxora.enums.TaskStatus;
-import com.fluxora.repository.ProjectMemberRepository;
-import com.fluxora.repository.TaskHistoryRepository;
-import com.fluxora.repository.TaskRepository;
+import com.fluxora.enums.*;
+import com.fluxora.repository.*;
 import com.fluxora.exception.TaskNotFoundException;
-import com.fluxora.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -29,8 +25,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -51,6 +49,9 @@ class TaskServiceTest {
 
     @Mock
     private EntityManager entityManager;
+
+    @Mock
+    private RecurrenceSeriesRepository recurrenceSeriesRepository;
 
     @InjectMocks
     private TaskService taskService;
@@ -113,6 +114,8 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
+                null,
+                null,
                 EMAIL);
 
         assertEquals("Study java", createdTask.getTitle());
@@ -121,6 +124,7 @@ class TaskServiceTest {
 
         verify(projectMemberRepository).findByProjectIdAndUserId(PROJECT_ID, USER_ID);
         verify(taskRepository).save(any(Task.class));
+        verifyNoInteractions(recurrenceSeriesRepository);
     }
     @Test
     @DisplayName("Should find all tasks for user")
@@ -316,6 +320,8 @@ class TaskServiceTest {
                 null,
                 null,
                 null,
+                null,
+                null,
                 EMAIL);
 
         assertEquals(TaskStatus.TODO, createdTask.getStatus());
@@ -339,6 +345,8 @@ class TaskServiceTest {
                 TaskStatus.DONE,
                 TaskPriority.HIGH,
                 LocalDate.of(2026, 10, 30),
+                null,
+                null,
                 null,
                 EMAIL);
 
@@ -866,7 +874,9 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 2L,
+                null,
                 EMAIL
         );
 
@@ -900,7 +910,9 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 2L,
+                null,
                 EMAIL
         );
 
@@ -933,7 +945,9 @@ class TaskServiceTest {
                         TaskStatus.TODO,
                         TaskPriority.MEDIUM,
                         null,
+                        null,
                         2L,
+                        null,
                         EMAIL
                 )
         );
@@ -1075,7 +1089,9 @@ class TaskServiceTest {
                         TaskStatus.TODO,
                         TaskPriority.MEDIUM,
                         null,
+                        null,
                         2L,
+                        null,
                         EMAIL
                 )
         );
@@ -1101,6 +1117,8 @@ class TaskServiceTest {
                 "Description",
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
+                null,
+                null,
                 null,
                 null,
                 EMAIL
@@ -1152,7 +1170,9 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 2L,
+                null,
                 EMAIL
         );
 
@@ -1175,14 +1195,12 @@ class TaskServiceTest {
     @Test
     @DisplayName("Should not register history when task creation fails")
     void test_42() {
-        // Arrange
         mockAuthenticatedUser();
         mockProjectMembership();
 
         when(taskRepository.save(any(Task.class)))
                 .thenThrow(new RuntimeException("Database error"));
 
-        // Act & Assert
         assertThrows(
                 RuntimeException.class,
                 () -> taskService.create(
@@ -1191,6 +1209,8 @@ class TaskServiceTest {
                         "Description",
                         TaskStatus.TODO,
                         TaskPriority.MEDIUM,
+                        null,
+                        null,
                         null,
                         null,
                         EMAIL
@@ -2070,5 +2090,742 @@ class TaskServiceTest {
 
         verify(taskRepository).deleteById(1L);
         verify(entityManager).clear();
+    }
+
+    @Test
+    @DisplayName("Should create recurring task with its first occurrence")
+    void test_68() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+        LocalTime startTime = LocalTime.of(9, 0);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                2,
+                startDate,
+                startTime,
+                "America/Sao_Paulo",
+                RecurrenceEndType.AFTER_OCCURRENCES,
+                null,
+                5,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Study Java",
+                "Practice tests",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                startTime,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        ArgumentCaptor<RecurrenceSeries> seriesCaptor =
+                ArgumentCaptor.forClass(RecurrenceSeries.class);
+
+        verify(recurrenceSeriesRepository).save(seriesCaptor.capture());
+
+        RecurrenceSeries savedSeries = seriesCaptor.getValue();
+
+        assertSame(project, savedSeries.getProject());
+        assertSame(user, savedSeries.getCreatedBy());
+        assertEquals(RecurrenceFrequency.DAILY, savedSeries.getFrequency());
+        assertEquals(2, savedSeries.getIntervalValue());
+        assertEquals(startDate, savedSeries.getStartDate());
+        assertEquals(startTime, savedSeries.getStartTime());
+        assertEquals("America/Sao_Paulo", savedSeries.getTimezone());
+        assertEquals(RecurrenceEndType.AFTER_OCCURRENCES, savedSeries.getEndType());
+        assertEquals(5, savedSeries.getMaxOccurrences());
+        assertEquals(1, savedSeries.getOccurrencesCreated());
+
+        assertSame(savedSeries, createdTask.getRecurrenceSeries());
+        assertEquals(1, createdTask.getRecurrenceSequence());
+        assertEquals(startDate, createdTask.getDueDate());
+        assertEquals(startTime, createdTask.getDueTime());
+
+        verify(taskRepository).save(createdTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should create a regular task without recurrence")
+    void test_69() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Study Java",
+                "Practice tests",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertNull(createdTask.getRecurrenceSeries());
+        assertNull(createdTask.getRecurrenceSequence());
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository).save(createdTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+
+    @Test
+    @DisplayName("Should reject recurring task when due date differs from recurrence start date")
+    void test_70() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate dueDate = LocalDate.now().plusDays(1);
+        LocalDate recurrenceStartDate = dueDate.plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                recurrenceStartDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> taskService.create(
+                        PROJECT_ID,
+                        "Study Java",
+                        "Practice tests",
+                        TaskStatus.TODO,
+                        TaskPriority.MEDIUM,
+                        dueDate,
+                        null,
+                        null,
+                        recurrence,
+                        EMAIL
+                )
+        );
+
+        assertEquals(
+                "Task due date must match recurrence start date",
+                exception.getMessage()
+        );
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+        verify(taskHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should reject recurring task without due date")
+    void test_71() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now().plusDays(1),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> taskService.create(
+                        PROJECT_ID,
+                        "Study Java",
+                        "Practice tests",
+                        TaskStatus.TODO,
+                        TaskPriority.MEDIUM,
+                        null,
+                        null,
+                        null,
+                        recurrence,
+                        EMAIL
+                )
+        );
+
+        assertEquals(
+                "Due date is mandatory for recurring tasks",
+                exception.getMessage()
+        );
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+        verify(taskHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should reject recurring task with DONE status")
+    void test_72() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> taskService.create(
+                        PROJECT_ID,
+                        "Study Java",
+                        "Practice tests",
+                        TaskStatus.DONE,
+                        TaskPriority.MEDIUM,
+                        startDate,
+                        null,
+                        null,
+                        recurrence,
+                        EMAIL
+                )
+        );
+
+        assertEquals(
+                "Recurring tasks cannot be created with DONE or CANCELED status",
+                exception.getMessage()
+        );
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+        verify(taskHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should reject recurring task with CANCELED status")
+    void test_73() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> taskService.create(
+                        PROJECT_ID,
+                        "Study Java",
+                        "Practice tests",
+                        TaskStatus.CANCELED,
+                        TaskPriority.MEDIUM,
+                        startDate,
+                        null,
+                        null,
+                        recurrence,
+                        EMAIL
+                )
+        );
+
+        assertEquals(
+                "Recurring tasks cannot be created with DONE or CANCELED status",
+                exception.getMessage()
+        );
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+        verify(taskHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should initialize recurrence sequence and occurrence count to one")
+    void test_74() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Study Java",
+                "Practice tests",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        assertEquals(1, createdTask.getRecurrenceSequence());
+        assertEquals(1, createdTask.getRecurrenceSeries().getOccurrencesCreated());
+    }
+    @Test
+    @DisplayName("Should associate recurrence series with project and authenticated creator")
+    void test_75() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.WEEKLY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of(RecurrenceWeekDay.MONDAY)
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Weekly review",
+                "Review project progress",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        RecurrenceSeries series = createdTask.getRecurrenceSeries();
+
+        assertSame(project, series.getProject());
+        assertSame(user, series.getCreatedBy());
+        assertEquals(Set.of(RecurrenceWeekDay.MONDAY), series.getWeekDays());
+    }
+    @Test
+    @DisplayName("Should preserve task priority and assignee in first recurring occurrence")
+    void test_76() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        User assignee = new User("Assignee", "assignee@fluxora.com", "password");
+        ReflectionTestUtils.setField(assignee, "id", 2L);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(assignee));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
+                .thenReturn(true);
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Study Java",
+                "Practice tests",
+                TaskStatus.TODO,
+                TaskPriority.HIGH,
+                startDate,
+                null,
+                2L,
+                recurrence,
+                EMAIL
+        );
+
+        assertEquals(TaskPriority.HIGH, createdTask.getPriority());
+        assertSame(assignee, createdTask.getAssignee());
+        assertEquals(1, createdTask.getRecurrenceSequence());
+    }
+    @Test
+    @DisplayName("Should reject recurring task when assignee does not exist")
+    void test_77() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(userRepository.findById(2L)).thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> taskService.create(
+                        PROJECT_ID,
+                        "Study Java",
+                        "Practice tests",
+                        TaskStatus.TODO,
+                        TaskPriority.MEDIUM,
+                        startDate,
+                        null,
+                        2L,
+                        recurrence,
+                        EMAIL
+                )
+        );
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+        verify(taskHistoryRepository, never()).save(any());
+    }
+    @Test
+    @DisplayName("Should reject recurring task when assignee is not a project member")
+    void test_78() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        User assignee = new User("Assignee", "assignee@fluxora.com", "password");
+        ReflectionTestUtils.setField(assignee, "id", 2L);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(assignee));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
+                .thenReturn(false);
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> taskService.create(
+                        PROJECT_ID,
+                        "Study Java",
+                        "Practice tests",
+                        TaskStatus.TODO,
+                        TaskPriority.MEDIUM,
+                        startDate,
+                        null,
+                        2L,
+                        recurrence,
+                        EMAIL
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+
+        verify(recurrenceSeriesRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+        verify(taskHistoryRepository, never()).save(any());
+    }
+    @Test
+    @DisplayName("Should create monthly recurring task with the correct configuration")
+    void test_79() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.MONTHLY,
+                2,
+                startDate,
+                LocalTime.of(10, 30),
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Monthly review",
+                "Review monthly results",
+                TaskStatus.TODO,
+                TaskPriority.HIGH,
+                startDate,
+                LocalTime.of(10, 30),
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        RecurrenceSeries series = createdTask.getRecurrenceSeries();
+
+        assertEquals(RecurrenceFrequency.MONTHLY, series.getFrequency());
+        assertEquals(2, series.getIntervalValue());
+        assertEquals(startDate, series.getStartDate());
+        assertEquals(LocalTime.of(10, 30), series.getStartTime());
+        assertEquals(1, createdTask.getRecurrenceSequence());
+    }
+    @Test
+    @DisplayName("Should create all-day recurring task without a specific time")
+    void test_80() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Daily task",
+                "All-day activity",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        assertNull(createdTask.getDueTime());
+        assertNull(createdTask.getRecurrenceSeries().getStartTime());
+    }
+    @Test
+    @DisplayName("Should preserve maximum occurrences configuration")
+    void test_81() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                3,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.AFTER_OCCURRENCES,
+                null,
+                10,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Daily task",
+                "Daily activity",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        RecurrenceSeries series = createdTask.getRecurrenceSeries();
+
+        assertEquals(RecurrenceEndType.AFTER_OCCURRENCES, series.getEndType());
+        assertEquals(10, series.getMaxOccurrences());
+        assertNull(series.getEndDate());
+        assertEquals(1, series.getOccurrencesCreated());
+    }
+    @Test
+    @DisplayName("Should register creation history exactly once for recurring task")
+    void test_82() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Task createdTask = taskService.create(
+                PROJECT_ID,
+                "Study Java",
+                "Practice tests",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        verify(taskHistoryRepository, times(1)).save(any(TaskHistory.class));
+        verify(taskRepository, times(1)).save(createdTask);
+    }
+    @Test
+    @DisplayName("Should persist recurrence series before task and history")
+    void test_83() {
+        mockAuthenticatedUser();
+        mockProjectMembership();
+
+        LocalDate startDate = LocalDate.now().plusDays(1);
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                null
+        );
+
+        when(recurrenceSeriesRepository.save(any(RecurrenceSeries.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        taskService.create(
+                PROJECT_ID,
+                "Study Java",
+                "Practice tests",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                EMAIL
+        );
+
+        InOrder inOrder = inOrder(
+                recurrenceSeriesRepository,
+                taskRepository,
+                taskHistoryRepository
+        );
+
+        inOrder.verify(recurrenceSeriesRepository).save(any(RecurrenceSeries.class));
+        inOrder.verify(taskRepository).save(any(Task.class));
+        inOrder.verify(taskHistoryRepository).save(any(TaskHistory.class));
     }
 }

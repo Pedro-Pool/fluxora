@@ -99,7 +99,8 @@ class TaskHistoryRepositoryIntegrationTest extends AbstractIntegrationTest {
         newTask.updatePlanning(
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
-                LocalDate.now().plusDays(1)
+                LocalDate.now().plusDays(1),
+                null
         );
 
         entityManager.persist(newTask);
