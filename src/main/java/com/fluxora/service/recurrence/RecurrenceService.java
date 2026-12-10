@@ -1,20 +1,21 @@
 package com.fluxora.service.recurrence;
 
 
-import com.fluxora.entity.RecurrenceSeries;
-import com.fluxora.entity.Task;
-import com.fluxora.entity.TaskHistory;
-import com.fluxora.entity.User;
-import com.fluxora.enums.RecurrenceEndType;
-import com.fluxora.enums.TaskHistoryAction;
-import com.fluxora.repository.RecurrenceSeriesRepository;
-import com.fluxora.repository.TaskHistoryRepository;
-import com.fluxora.repository.TaskRepository;
+import com.fluxora.dto.request.RecurrenceUpdateRequest;
+import com.fluxora.entity.*;
+import com.fluxora.enums.*;
+import com.fluxora.repository.*;
 import jakarta.persistence.EntityManager;
+import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -24,6 +25,9 @@ public class RecurrenceService {
     private final RecurrenceSeriesRepository recurrenceSeriesRepository;
     private final TaskHistoryRepository taskHistoryRepository;
     private final RecurrenceDateCalculator recurrenceDateCalculator;
+    private final UserRepository userRepository;
+    private final CategoryRepository categoryRepository;
+    private final ProjectMemberRepository projectMemberRepository;
     private final EntityManager entityManager;
 
     public RecurrenceService(
@@ -31,11 +35,17 @@ public class RecurrenceService {
             RecurrenceSeriesRepository recurrenceSeriesRepository,
             TaskHistoryRepository taskHistoryRepository,
             RecurrenceDateCalculator recurrenceDateCalculator,
+            UserRepository userRepository,
+            CategoryRepository categoryRepository,
+            ProjectMemberRepository projectMemberRepository,
             EntityManager entityManager) {
         this.taskRepository = taskRepository;
         this.recurrenceSeriesRepository = recurrenceSeriesRepository;
         this.taskHistoryRepository = taskHistoryRepository;
         this.recurrenceDateCalculator = recurrenceDateCalculator;
+        this.userRepository = userRepository;
+        this.categoryRepository = categoryRepository;
+        this.projectMemberRepository = projectMemberRepository;
         this.entityManager = entityManager;
     }
 
@@ -149,6 +159,104 @@ public class RecurrenceService {
         return savedTask;
     }
 
+    public void updateOccurrence(
+            Task currentTask,
+            User updatedBy,
+            RecurrenceUpdateRequest request
+    ) {
+        if (currentTask == null) {
+            throw new IllegalArgumentException("Current task is mandatory");
+        }
+        if (updatedBy == null) {
+            throw new IllegalArgumentException("User who updated the recurrence is mandatory");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Recurrence update request is mandatory");
+        }
+
+        if (currentTask.getRecurrenceSeries() == null) {
+            throw new IllegalStateException("Task is not associated with a recurrence series");
+        }
+
+        RecurrenceSeries series = recurrenceSeriesRepository
+                .findByIdForUpdate(currentTask.getRecurrenceSeries().getId())
+                .orElseThrow(() -> new IllegalArgumentException("Recurrence series not found"));
+
+        if (!series.isActive()) {
+            throw new IllegalStateException("Only active recurrence series can be updated");
+        }
+
+        if (currentTask.isCompleted()
+        || currentTask.getStatus() == TaskStatus.CANCELED) {
+            throw new IllegalStateException("Completed or canceled occurrences cannot be updated");
+        }
+
+        if (request.scope() == null) {
+            throw new IllegalArgumentException("Update scope is mandatory");
+        }
+
+        User assignee = resolveAssignee(request, currentTask);
+
+
+        if (request.scope() == RecurrenceUpdateScope.THIS_OCCURRENCE) {
+
+            updateOccurrenceDetails(currentTask, request, updatedBy, assignee);
+
+            updateOccurrenceCategories(currentTask, request, updatedBy.getId());
+
+            return;
+        }
+
+        updateSeriesConfiguration(series, request);
+
+        recalculatePendingOccurrences(series);
+
+        updatePendingOccurrencesDetails(series, request, assignee, updatedBy, updatedBy.getId());
+    }
+
+    public void cancelOccurrence(Task currentTask, User canceledBy, RecurrenceCancellationScope scope) {
+        validateCancellation(currentTask, canceledBy, scope);
+
+        RecurrenceSeries series = recurrenceSeriesRepository
+                .findByIdForUpdate(currentTask.getRecurrenceSeries().getId())
+                .orElseThrow(() -> new IllegalArgumentException("Recurrence series not found"));
+
+        if (currentTask.isCompleted()
+        || currentTask.getStatus() == TaskStatus.CANCELED) {
+            throw new IllegalStateException("Completed or canceled tasks cannot be canceled");
+        }
+
+        if (!series.isActive()) {
+            throw new IllegalStateException("Only active recurrence series can be canceled");
+        }
+
+        TaskStatus oldStatus = currentTask.getStatus();
+
+        currentTask.cancel();
+
+        switch (scope) {
+            case THIS_OCCURRENCE -> {
+                // The series remains active
+            }
+            case THIS_AND_FUTURE -> series.end();
+            case ENTIRE_SERIES -> series.cancel();
+        }
+
+        taskRepository.save(currentTask);
+
+        TaskHistory history = new TaskHistory(
+                currentTask.getProject(),
+                currentTask,
+                canceledBy,
+                TaskHistoryAction.CANCELED,
+                "status",
+                oldStatus != null ? oldStatus.name() : null,
+                currentTask.getStatus().name()
+        );
+
+        taskHistoryRepository.save(history);
+    }
+
     private LocalDate calculateNextDate(RecurrenceSeries series, Task currentTask) {
         LocalDate nexDate = recurrenceDateCalculator.calculateNextDate(series, currentTask.getDueDate());
 
@@ -158,5 +266,257 @@ public class RecurrenceService {
         }
 
         return nexDate;
+    }
+
+    private void validateCancellation(Task currentTask, User canceledBy, RecurrenceCancellationScope scope) {
+
+        if (currentTask == null) {
+            throw new IllegalArgumentException("Current task is mandatory");
+        }
+
+        if (canceledBy == null) {
+            throw new IllegalArgumentException("User who canceled the task is mandatory");
+        }
+
+        if (scope == null) {
+            throw new IllegalArgumentException("Cancellation scope is mandatory");
+        }
+
+        if (currentTask.getRecurrenceSeries() == null) {
+            throw new IllegalStateException("Task is not associated with a recurrence series");
+        }
+    }
+
+    private <T> T resolveValue(JsonNullable<T> field, T currentValue) {
+        if (field == null || !field.isPresent()) {
+            return currentValue;
+        }
+
+        return field.orElse(null);
+    }
+
+    private void updateOccurrenceDetails(
+            Task task,
+            RecurrenceUpdateRequest request,
+            User updatedBy,
+            User currentAssignee) {
+
+        String oldTitle = task.getTitle();
+        String oldDescription = task.getDescription();
+
+        String oldPriority = task.getPriority() != null
+                ? task.getPriority().name() : null;
+
+        String oldDueDate = task.getDueDate() != null
+                ? task.getDueDate().toString() : null;
+
+        String oldDueTime = task.getDueTime() != null
+                ? task.getDueTime().toString() : null;
+
+        String oldAssignee = task.getAssignee() != null
+                ? task.getAssignee().getId().toString() : null;
+
+        String newTitle = resolveValue(request.title(), oldTitle);
+        String newDescription = resolveValue(request.description(), oldDescription);
+
+        TaskPriority newPriorityValue = resolveValue(request.priority(), task.getPriority());
+        LocalDate newDueDateValue = resolveValue(request.dueDate(), task.getDueDate());
+        LocalTime newDueTimeValue = resolveValue(request.dueTime(), task.getDueTime());
+
+        String newAssignee = currentAssignee != null
+                ? currentAssignee.getId().toString() : null;
+
+        task.updateRecurrenceDetails(
+                newTitle,
+                newDescription,
+                newPriorityValue,
+                newDueDateValue,
+                newDueTimeValue,
+                currentAssignee
+        );
+
+        saveFieldHistory(task, updatedBy, "title", oldTitle, newTitle);
+        saveFieldHistory(task, updatedBy, "description", oldDescription, newDescription);
+
+        saveFieldHistory(task, updatedBy, "priority",
+                oldPriority,
+                newPriorityValue != null ? newPriorityValue.name() : null);
+
+        saveFieldHistory(task, updatedBy, "dueDate",
+                oldDueDate,
+                newDueDateValue != null ? newDueDateValue.toString() : null);
+
+        saveFieldHistory(task, updatedBy, "dueTime",
+                oldDueTime,
+                newDueTimeValue != null ? newDueTimeValue.toString() : null);
+
+        saveFieldHistory(task, updatedBy, "assignee", oldAssignee, newAssignee);
+    }
+
+    private void updateSeriesConfiguration(RecurrenceSeries series, RecurrenceUpdateRequest request) {
+
+        series.updateConfiguration(
+                resolveValue(request.frequency(), series.getFrequency()),
+                resolveValue(request.intervalValue(), series.getIntervalValue()),
+                resolveValue(request.startDate(), series.getStartDate()),
+                resolveValue(request.startTime(), series.getStartTime()),
+                resolveValue(request.timezone(), series.getTimezone()),
+                resolveValue(request.endType(), series.getEndType()),
+                resolveValue(request.endDate(), series.getEndDate()),
+                resolveValue(request.maxOccurrences(), series.getMaxOccurrences()),
+                resolveValue(request.weekDays(), series.getWeekDays())
+        );
+    }
+
+    private void recalculatePendingOccurrences(RecurrenceSeries series) {
+        List<Task> pendingOccurrences =
+                taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId());
+
+        for (Task occurrence : pendingOccurrences) {
+            Integer sequence = occurrence.getRecurrenceSequence();
+
+            if (sequence == null || sequence <= 0) {
+                throw new IllegalArgumentException("Invalid recurrence sequence");
+            }
+
+            LocalDate newDueDate = recurrenceDateCalculator.calculateDateBySequence(series, sequence);
+
+            occurrence.updateRecurrenceDetails(
+                    null,
+                    null,
+                    null,
+                    newDueDate,
+                    occurrence.getDueTime(),
+                    occurrence.getAssignee()
+            );
+        }
+    }
+
+    private void updatePendingOccurrencesDetails(
+            RecurrenceSeries series,
+            RecurrenceUpdateRequest request,
+            User assignee,
+            User updatedBy,
+            Long userId
+    ) {
+        List<Task> pendingOccurrences =
+                taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId());
+
+        for (Task occurrence : pendingOccurrences) {
+            User occurrenceAssignee = request.assigneeId().isPresent()
+                    ? assignee : occurrence.getAssignee();
+
+            updateOccurrenceDetails(
+                    occurrence,
+                    request,
+                    updatedBy,
+                    occurrenceAssignee
+            );
+
+            updateOccurrenceCategories(occurrence, request, userId);
+        }
+    }
+
+    private User resolveAssignee(RecurrenceUpdateRequest request, Task currentTask) {
+        if (!request.assigneeId().isPresent()) {
+            return currentTask.getAssignee();
+        }
+
+        Long assigneeId = request.assigneeId().orElse(null);
+
+        if (assigneeId == null) {
+            throw new IllegalArgumentException("Assignee is mandatory");
+        }
+
+        User assignee = userRepository.findById(assigneeId)
+                .orElseThrow(() -> new IllegalArgumentException("Assignee not found"));
+
+        Long projectId = currentTask.getProject().getId();
+
+        if (!projectMemberRepository.existsByProjectIdAndUserId(projectId, assigneeId)) {
+            throw new IllegalArgumentException("Assignee must be a member of the project");
+        }
+
+        return assignee;
+    }
+
+    private void updateOccurrenceCategories(Task task, RecurrenceUpdateRequest request, Long userId) {
+        if (!request.categoryIds().isPresent()) {
+            return;
+        }
+
+        Set<Long> categoryIds = request.categoryIds().orElse(null);
+
+        if (categoryIds == null) {
+            throw new IllegalArgumentException("Category IDs cannot be null");
+        }
+
+        List<Category> categories = categoryRepository.findAllByUserId(userId);
+
+        Set<Long> foundIds = categories.stream()
+                .map(Category::getId)
+                .filter(categoryIds::contains)
+                .collect(Collectors.toSet());
+
+        if (foundIds.size() != categoryIds.size()) {
+            throw new IllegalArgumentException("One or more categories were not found");
+        }
+
+        Set<Category> selectedCategories = categories.stream()
+                .filter(category -> categoryIds.contains(category.getId()))
+                .collect(Collectors.toSet());
+
+        Set<Long> oldCategoryIds = task.getCategories().stream()
+                        .map(Category::getId)
+                        .collect(Collectors.toSet());
+
+        Set<Long> newCategoryIds = selectedCategories.stream()
+                        .map(Category::getId)
+                        .collect(Collectors.toSet());
+
+        task.replaceCategories(selectedCategories);
+
+        String oldCategories = oldCategoryIds.stream()
+                .sorted()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
+
+        String newCategories = newCategoryIds.stream()
+                .sorted()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
+
+        User user = userRepository.findById(userId)
+                        .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        saveFieldHistory(
+                task,
+                user,
+                "categories",
+                oldCategories,
+                newCategories
+        );
+    }
+
+    private void saveFieldHistory(
+            Task task,
+            User updatedBy,
+            String fieldName,
+            String oldValue,
+            String newValue
+    ) {
+        if (Objects.equals(oldValue, newValue)) {
+            return;
+        }
+
+        taskHistoryRepository.save(new TaskHistory(
+                task.getProject(),
+                task,
+                updatedBy,
+                TaskHistoryAction.UPDATED,
+                fieldName,
+                oldValue,
+                newValue
+        ));
     }
 }

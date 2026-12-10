@@ -1,8 +1,8 @@
 package com.fluxora.service;
 
-import com.fluxora.dto.SubtaskRequest;
-import com.fluxora.dto.SubtaskResponse;
-import com.fluxora.dto.SubtaskUpdateRequest;
+import com.fluxora.dto.request.SubtaskRequest;
+import com.fluxora.dto.response.SubtaskResponse;
+import com.fluxora.dto.request.SubtaskUpdateRequest;
 import com.fluxora.entity.*;
 import com.fluxora.enums.TaskHistoryAction;
 import com.fluxora.enums.TaskPriority;

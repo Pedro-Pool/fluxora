@@ -112,6 +112,30 @@ public class Task {
         this.title = requireTitle(title);
         this.description = description;
     }
+
+    public void updateRecurrenceDetails(
+            String title,
+            String description,
+            TaskPriority priority,
+            LocalDate dueDate,
+            LocalTime dueTime,
+            User assignee
+    ) {
+        if (title != null) {
+            this.title = requireTitle(title);
+        }
+        if (priority != null) {
+            this.priority = priority;
+        }
+        if (dueDate != null) {
+            this.dueDate = dueDate;
+        }
+
+        this.description = description;
+        this.dueTime = dueTime;
+        this.assignee = assignee;
+    }
+
     public void updatePlanning(
             TaskStatus status,
             TaskPriority priority,
@@ -200,6 +224,14 @@ public class Task {
 
     public void removeCategory(Category category){
         categories.remove(category);
+    }
+
+    public void replaceCategories(Set<Category> newCategories) {
+        this.categories.clear();
+
+        if (newCategories != null) {
+            this.categories.addAll(newCategories);
+        }
     }
 
     public void markNextOccurrenceGenerated() {

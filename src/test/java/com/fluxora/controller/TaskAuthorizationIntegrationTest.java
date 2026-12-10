@@ -1,7 +1,7 @@
 package com.fluxora.controller;
 
-import com.fluxora.dto.RecurrenceRequest;
-import com.fluxora.dto.SubtaskRequest;
+import com.fluxora.dto.request.RecurrenceRequest;
+import com.fluxora.dto.request.SubtaskRequest;
 import com.fluxora.entity.*;
 import com.fluxora.enums.*;
 import com.fluxora.repository.*;
@@ -1795,5 +1795,266 @@ class TaskAuthorizationIntegrationTest {
                 taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty()
         );
     }
+    @Test
+    @DisplayName("Should cancel only the current recurrence occurrence")
+    void test_51() throws Exception {
+        LocalDate startDate = LocalDate.now(
+                ZoneId.of("America/Sao_Paulo")
+        );
 
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                null,
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        mockMvc.perform(patch("/api/tasks/{id}/cancel", firstOccurrence.getId())
+                        .param("scope", RecurrenceCancellationScope.THIS_OCCURRENCE.name())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELED"));
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId())
+                .orElseThrow();
+
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository
+                .findById(seriesId)
+                .orElseThrow();
+
+        assertEquals(TaskStatus.CANCELED, persistedTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ACTIVE, persistedSeries.getStatus());
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+
+        assertTrue(
+                taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty()
+        );
+
+        List<TaskHistory> histories = taskHistoryRepository.findAllByTaskId(
+                firstOccurrence.getId(),
+                Pageable.unpaged()
+        ).getContent();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getAction() == TaskHistoryAction.CANCELED
+                        && history.getUser().getId().equals(userA.getId())
+        ));
+    }
+    @Test
+    @DisplayName("Should end recurrence series when canceling current and future occurrences")
+    void test_52() throws Exception {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(), "Recurring task", "Description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                startDate, null, null, recurrence, userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        mockMvc.perform(patch("/api/tasks/{id}/cancel", firstOccurrence.getId())
+                        .param("scope", RecurrenceCancellationScope.THIS_AND_FUTURE.name())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELED"));
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId()).orElseThrow();
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository.findById(seriesId).orElseThrow();
+
+        assertEquals(TaskStatus.CANCELED, persistedTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ENDED, persistedSeries.getStatus());
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+
+        assertTrue(taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty());
+
+        List<TaskHistory> histories = taskHistoryRepository.findAllByTaskId(
+                firstOccurrence.getId(), Pageable.unpaged()
+        ).getContent();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getAction() == TaskHistoryAction.CANCELED
+                        && history.getUser().getId().equals(userA.getId())
+        ));
+    }
+    @Test
+    @DisplayName("Should cancel entire recurrence series")
+    void test_53() throws Exception {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(), "Recurring task", "Description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                startDate, null, null, recurrence, userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        mockMvc.perform(patch("/api/tasks/{id}/cancel", firstOccurrence.getId())
+                        .param("scope", RecurrenceCancellationScope.ENTIRE_SERIES.name())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELED"));
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId()).orElseThrow();
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository.findById(seriesId).orElseThrow();
+
+        assertEquals(TaskStatus.CANCELED, persistedTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.CANCELED, persistedSeries.getStatus());
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+
+        assertTrue(taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isEmpty());
+
+        List<TaskHistory> histories = taskHistoryRepository.findAllByTaskId(
+                firstOccurrence.getId(), Pageable.unpaged()
+        ).getContent();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getAction() == TaskHistoryAction.CANCELED
+                        && history.getUser().getId().equals(userA.getId())
+        ));
+    }
+    @Test
+    @DisplayName("Should reject recurring task cancellation without scope")
+    void test_54() throws Exception {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(), "Recurring task", "Description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                startDate, null, null, recurrence, userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        mockMvc.perform(patch("/api/tasks/{id}/cancel", firstOccurrence.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isBadRequest());
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId()).orElseThrow();
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository.findById(seriesId).orElseThrow();
+
+        assertEquals(TaskStatus.TODO, persistedTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ACTIVE, persistedSeries.getStatus());
+        assertEquals(1, persistedSeries.getOccurrencesCreated());
+    }
+    @Test
+    @DisplayName("Should cancel non-recurring task without scope")
+    void test_55() throws Exception {
+        mockMvc.perform(patch("/api/tasks/{id}/cancel", taskA.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELED"));
+
+        Task persistedTask = taskRepository.findById(taskA.getId()).orElseThrow();
+
+        assertEquals(TaskStatus.CANCELED, persistedTask.getStatus());
+        assertNull(persistedTask.getRecurrenceSeries());
+
+        List<TaskHistory> histories = taskHistoryRepository.findAllByTaskId(
+                taskA.getId(), Pageable.unpaged()
+        ).getContent();
+
+        assertTrue(histories.stream().anyMatch(history ->
+                history.getAction() == TaskHistoryAction.CANCELED
+                        && history.getUser().getId().equals(userA.getId())
+        ));
+    }
+    @Test
+    @DisplayName("Should reject cancellation of completed recurrence occurrence")
+    void test_56() throws Exception {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(), "Recurring task", "Description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                startDate, null, null, recurrence, userA.getEmail()
+        );
+
+        Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
+
+        taskService.complete(firstOccurrence.getId(), userA.getEmail());
+
+        mockMvc.perform(patch("/api/tasks/{id}/cancel", firstOccurrence.getId())
+                        .param("scope", RecurrenceCancellationScope.THIS_OCCURRENCE.name())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isBadRequest());
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId()).orElseThrow();
+        RecurrenceSeries persistedSeries = recurrenceSeriesRepository.findById(seriesId).orElseThrow();
+
+        assertEquals(TaskStatus.DONE, persistedTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ACTIVE, persistedSeries.getStatus());
+        assertEquals(2, persistedSeries.getOccurrencesCreated());
+
+        assertTrue(taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isPresent());
+    }
 }

@@ -1,8 +1,9 @@
 package com.fluxora.service;
 
-import com.fluxora.dto.RecurrenceRequest;
-import com.fluxora.dto.TaskStatisticsResponse;
+import com.fluxora.dto.request.RecurrenceRequest;
+import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.*;
+import com.fluxora.enums.RecurrenceCancellationScope;
 import com.fluxora.enums.TaskHistoryAction;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
@@ -364,9 +365,19 @@ public class TaskService {
         );
     }
     @Transactional
-    public Task cancel(Long id, String email){
+    public Task cancel(Long id, String email, RecurrenceCancellationScope scope){
         User user = findUserByEmail(email);
         Task task = findTaskByIdAndMember(id, user.getId());
+
+        if (task.getRecurrenceSeries() != null) {
+            if (scope == null) {
+                throw new IllegalArgumentException(
+                        "Cancellation scope is required for recurring tasks"
+                );
+            }
+
+            recurrenceService.cancelOccurrence(task, user, scope);
+        }
 
         return changeStatusWithHistory(
                 task, user, TaskHistoryAction.CANCELED

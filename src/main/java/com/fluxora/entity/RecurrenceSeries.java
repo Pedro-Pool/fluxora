@@ -154,6 +154,49 @@ public class RecurrenceSeries {
         occurrencesCreated++;
     }
 
+    public void updateConfiguration(
+            RecurrenceFrequency frequency,
+            Integer intervalValue,
+            LocalDate startDate,
+            LocalTime startTime,
+            String timezone,
+            RecurrenceEndType endType,
+            LocalDate endDate,
+            Integer maxOccurrences,
+            Set<RecurrenceWeekDay> weekDays
+    ) {
+        if (!isActive()) {
+            throw new IllegalStateException("Only active recurrence series can be updated");
+        }
+
+        validateRequiredFields(
+                project,
+                createdBy,
+                frequency,
+                intervalValue,
+                startDate,
+                timezone,
+                endType
+        );
+
+        validateTimezone(timezone);
+        validateStartDate(startDate, timezone);
+        validateInterval(intervalValue);
+        validateEndConfiguration(endType, startDate, endDate, maxOccurrences);
+        validateWeekDays(frequency, weekDays);
+
+        this.frequency = frequency;
+        this.intervalValue = intervalValue;
+        this.startDate = startDate;
+        this.startTime = startTime;
+        this.timezone = timezone;
+        this.endType = endType;
+        this.endDate = endDate;
+        this.maxOccurrences = maxOccurrences;
+        this.weekDays = weekDays == null
+                ? new HashSet<>() : new HashSet<>(weekDays);
+    }
+
     public void cancel() {
         if (status != RecurrenceSeriesStatus.ACTIVE) {
             throw new IllegalStateException("Only active recurrence series can be canceled");

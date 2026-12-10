@@ -1313,4 +1313,239 @@ class RecurrenceSeriesTest {
                 )
         );
     }
+
+
+    @Test
+    @DisplayName("Should update recurrence series configuration")
+    void test_54() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                createProject(),
+                createUser(),
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now(),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        LocalDate newStartDate = LocalDate.now().plusDays(5);
+        Set<RecurrenceWeekDay> newWeekDays = Set.of(
+                RecurrenceWeekDay.MONDAY,
+                RecurrenceWeekDay.WEDNESDAY
+        );
+
+        series.updateConfiguration(
+                RecurrenceFrequency.WEEKLY,
+                2,
+                newStartDate,
+                LocalTime.of(9, 30),
+                "America/Sao_Paulo",
+                RecurrenceEndType.AFTER_OCCURRENCES,
+                null,
+                10,
+                newWeekDays
+        );
+
+        assertAll(
+                () -> assertEquals(RecurrenceFrequency.WEEKLY, series.getFrequency()),
+                () -> assertEquals(2, series.getIntervalValue()),
+                () -> assertEquals(newStartDate, series.getStartDate()),
+                () -> assertEquals(LocalTime.of(9, 30), series.getStartTime()),
+                () -> assertEquals("America/Sao_Paulo", series.getTimezone()),
+                () -> assertEquals(RecurrenceEndType.AFTER_OCCURRENCES, series.getEndType()),
+                () -> assertEquals(10, series.getMaxOccurrences()),
+                () -> assertEquals(newWeekDays, series.getWeekDays())
+        );
+    }
+
+    @Test
+    @DisplayName("Should preserve occurrences count when updating configuration")
+    void test_55() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                createProject(),
+                createUser(),
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now(),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        series.registerOccurrence();
+        series.registerOccurrence();
+
+        series.updateConfiguration(
+                RecurrenceFrequency.DAILY,
+                2,
+                LocalDate.now().plusDays(3),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        assertEquals(3, series.getOccurrencesCreated());
+    }
+
+    @Test
+    @DisplayName("Should reject updating canceled recurrence series")
+    void test_56() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                createProject(),
+                createUser(),
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now(),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        series.cancel();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> series.updateConfiguration(
+                        RecurrenceFrequency.WEEKLY,
+                        1,
+                        LocalDate.now(),
+                        null,
+                        "America/Sao_Paulo",
+                        RecurrenceEndType.NEVER,
+                        null,
+                        null,
+                        Set.of(RecurrenceWeekDay.MONDAY)
+                )
+        );
+    }
+
+    @Test
+    @DisplayName("Should reject updating ended recurrence series")
+    void test_57() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                createProject(),
+                createUser(),
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now(),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        series.end();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> series.updateConfiguration(
+                        RecurrenceFrequency.WEEKLY,
+                        1,
+                        LocalDate.now(),
+                        null,
+                        "America/Sao_Paulo",
+                        RecurrenceEndType.NEVER,
+                        null,
+                        null,
+                        Set.of(RecurrenceWeekDay.MONDAY)
+                )
+        );
+    }
+
+    @Test
+    @DisplayName("Should preserve configuration when update validation fails")
+    void test_58() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                createProject(),
+                createUser(),
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.now(),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> series.updateConfiguration(
+                        RecurrenceFrequency.WEEKLY,
+                        1,
+                        LocalDate.now().plusDays(5),
+                        null,
+                        "America/Sao_Paulo",
+                        RecurrenceEndType.NEVER,
+                        null,
+                        null,
+                        Set.of()
+                )
+        );
+
+        assertAll(
+                () -> assertEquals(RecurrenceFrequency.DAILY, series.getFrequency()),
+                () -> assertEquals(1, series.getIntervalValue()),
+                () -> assertEquals(RecurrenceEndType.NEVER, series.getEndType()),
+                () -> assertTrue(series.getWeekDays().isEmpty())
+        );
+    }
+
+    @Test
+    @DisplayName("Should replace previous weekdays when updating configuration")
+    void test_59() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                createProject(),
+                createUser(),
+                RecurrenceFrequency.WEEKLY,
+                1,
+                LocalDate.now(),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of(
+                        RecurrenceWeekDay.MONDAY,
+                        RecurrenceWeekDay.WEDNESDAY
+                )
+        );
+
+        Set<RecurrenceWeekDay> newWeekDays = Set.of(
+                RecurrenceWeekDay.FRIDAY
+        );
+
+        series.updateConfiguration(
+                RecurrenceFrequency.WEEKLY,
+                2,
+                LocalDate.now().plusDays(3),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                newWeekDays
+        );
+
+        assertEquals(newWeekDays, series.getWeekDays());
+        assertFalse(series.getWeekDays().contains(RecurrenceWeekDay.MONDAY));
+        assertFalse(series.getWeekDays().contains(RecurrenceWeekDay.WEDNESDAY));
+    }
+
 }

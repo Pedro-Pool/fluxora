@@ -1,5 +1,6 @@
 package com.fluxora.service.recurrence;
 
+import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.entity.Category;
 import com.fluxora.entity.Project;
 import com.fluxora.entity.RecurrenceSeries;
@@ -7,9 +8,7 @@ import com.fluxora.entity.Task;
 import com.fluxora.entity.TaskHistory;
 import com.fluxora.entity.User;
 import com.fluxora.enums.*;
-import com.fluxora.repository.RecurrenceSeriesRepository;
-import com.fluxora.repository.TaskHistoryRepository;
-import com.fluxora.repository.TaskRepository;
+import com.fluxora.repository.*;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,10 +17,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.openapitools.jackson.nullable.JsonNullable;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -42,7 +43,16 @@ class RecurrenceServiceTest {
     private TaskHistoryRepository taskHistoryRepository;
 
     @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private CategoryRepository categoryRepository;
+
+    @Mock
     private RecurrenceDateCalculator recurrenceDateCalculator;
+
+    @Mock
+    private ProjectMemberRepository projectMemberRepository;
 
     @Mock
     private EntityManager entityManager;
@@ -77,6 +87,9 @@ class RecurrenceServiceTest {
                 recurrenceSeriesRepository,
                 taskHistoryRepository,
                 recurrenceDateCalculator,
+                userRepository,
+                categoryRepository,
+                projectMemberRepository,
                 entityManager
         );
 
@@ -129,6 +142,54 @@ class RecurrenceServiceTest {
 
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private Task createOccurrence(Integer sequence, String title) {
+        Task occurrence = new Task(title, "Description task");
+
+        occurrence.assignTo(project);
+        occurrence.setCreatedBy(seriesCreator);
+        occurrence.assignTo(assignee);
+
+        occurrence.updatePlanning(
+                null,
+                TaskPriority.HIGH,
+                startDate.plusDays(sequence - 1),
+                dueTime
+        );
+
+        occurrence.associateWithRecurrenceSeries(series, sequence);
+
+        return occurrence;
+    }
+
+    private RecurrenceUpdateRequest createUpdateRequest(
+            RecurrenceUpdateScope scope,
+            JsonNullable<String> title,
+            JsonNullable<String> description,
+            JsonNullable<TaskPriority> priority,
+            JsonNullable<LocalTime> dueTime,
+            JsonNullable<LocalDate> startDate
+    ) {
+        return new RecurrenceUpdateRequest(
+                scope,
+                title,
+                description,
+                priority,
+                JsonNullable.undefined(),
+                dueTime,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                startDate,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
     }
 
     @Test
@@ -531,7 +592,7 @@ class RecurrenceServiceTest {
                 Set.of()
         );
 
-        Task datedTask = new Task("Revisar relatório", "Descrição da tarefa");
+        Task datedTask = new Task("Review report", "Description task");
         datedTask.assignTo(project);
         datedTask.setCreatedBy(seriesCreator);
         datedTask.updatePlanning(null, TaskPriority.HIGH, startDate, dueTime);
@@ -578,5 +639,1089 @@ class RecurrenceServiceTest {
         verify(taskRepository).save(currentTask);
         verify(taskRepository, never()).save(argThat(task -> task != currentTask));
         verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+
+
+    @Test
+    @DisplayName("Should reject null task when canceling occurrence")
+    void test_20() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        null,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        verifyNoInteractions(recurrenceSeriesRepository);
+        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("Should reject null user when canceling occurrence")
+    void test_21() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        null,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        verifyNoInteractions(recurrenceSeriesRepository);
+        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("Should reject null cancellation scope")
+    void test_22() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        completedBy,
+                        null
+                )
+        );
+
+        verifyNoInteractions(recurrenceSeriesRepository);
+        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("Should reject task without recurrence series")
+    void test_23() {
+        Task taskWithoutSeries = new Task(
+                "Regular task",
+                "Description"
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        taskWithoutSeries,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        verifyNoInteractions(recurrenceSeriesRepository);
+        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("Should reject cancellation when recurrence series does not exist")
+    void test_24() {
+        when(recurrenceSeriesRepository.findByIdForUpdate(series.getId()))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        verify(recurrenceSeriesRepository).findByIdForUpdate(series.getId());
+        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskHistoryRepository);
+    }
+    @Test
+    @DisplayName("Should cancel only the current occurrence")
+    void test_25() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertTrue(series.isActive());
+
+        verify(taskRepository).save(currentTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should cancel current and future occurrences")
+    void test_26() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_AND_FUTURE
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertFalse(series.isActive());
+        assertEquals(RecurrenceSeriesStatus.ENDED, series.getStatus());
+
+        verify(taskRepository).save(currentTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should cancel the entire recurrence series")
+    void test_27() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.ENTIRE_SERIES
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertFalse(series.isActive());
+        assertEquals(RecurrenceSeriesStatus.CANCELED, series.getStatus());
+
+        verify(taskRepository).save(currentTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+
+    @Test
+    @DisplayName("Should register cancellation history with the user who canceled")
+    void test_28() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals(completedBy, history.getUser());
+        assertEquals(TaskHistoryAction.CANCELED, history.getAction());
+    }
+    @Test
+    @DisplayName("Should record the previous and new status in cancellation history")
+    void test_29() {
+        currentTask.reopen();
+        TaskStatus previousStatus = currentTask.getStatus();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals("status", history.getFieldName());
+        assertEquals(previousStatus.name(), history.getOldValue());
+        assertEquals(TaskStatus.CANCELED.name(), history.getNewValue());
+    }
+    @Test
+    @DisplayName("Should reject cancellation of a completed task")
+    void test_30() {
+        mockSeriesLock();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        assertEquals(TaskStatus.DONE, currentTask.getStatus());
+        assertTrue(series.isActive());
+
+        verify(taskRepository, never()).save(any(Task.class));
+        verifyNoInteractions(taskHistoryRepository);
+    }
+    @Test
+    @DisplayName("Should reject cancellation of an already canceled task")
+    void test_31() {
+        currentTask.reopen();
+        currentTask.cancel();
+        mockSeriesLock();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertTrue(series.isActive());
+
+        verify(taskRepository, never()).save(any(Task.class));
+        verifyNoInteractions(taskHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("Should reject cancellation when recurrence series is ended")
+    void test_32() {
+        currentTask.reopen();
+        series.end();
+        mockSeriesLock();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ENDED, series.getStatus());
+
+        verify(taskRepository, never()).save(any(Task.class));
+        verifyNoInteractions(taskHistoryRepository);
+    }
+    @Test
+    @DisplayName("Should reject cancellation when recurrence series is canceled")
+    void test_33() {
+        currentTask.reopen();
+        series.cancel();
+        mockSeriesLock();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> recurrenceService.cancelOccurrence(
+                        currentTask,
+                        completedBy,
+                        RecurrenceCancellationScope.THIS_OCCURRENCE
+                )
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.CANCELED, series.getStatus());
+
+        verify(taskRepository, never()).save(any(Task.class));
+        verifyNoInteractions(taskHistoryRepository);
+    }
+    @Test
+    @DisplayName("Should preserve recurrence series configuration when canceling only one occurrence")
+    void test_34() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalDate originalStartDate = series.getStartDate();
+        Integer originalInterval = series.getIntervalValue();
+        RecurrenceFrequency originalFrequency = series.getFrequency();
+        Integer originalOccurrences = series.getOccurrencesCreated();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertTrue(series.isActive());
+        assertEquals(originalStartDate, series.getStartDate());
+        assertEquals(originalInterval, series.getIntervalValue());
+        assertEquals(originalFrequency, series.getFrequency());
+        assertEquals(originalOccurrences, series.getOccurrencesCreated());
+    }
+    @Test
+    @DisplayName("Should preserve canceled occurrence when ending recurrence series")
+    void test_35() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_AND_FUTURE
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ENDED, series.getStatus());
+
+        verify(taskRepository).save(currentTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+
+    @Test
+    @DisplayName("Should not generate next occurrence after canceling entire series")
+    void test_36() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.ENTIRE_SERIES
+        );
+
+        assertEquals(RecurrenceSeriesStatus.CANCELED, series.getStatus());
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+
+        verify(taskRepository).save(currentTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+        verify(taskRepository, never()).findByRecurrenceSeriesIdAndSequence(
+                any(), any()
+        );
+    }
+    @Test
+    @DisplayName("Should not increment occurrence count when canceling a task")
+    void test_37() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        int occurrencesBefore = series.getOccurrencesCreated();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(occurrencesBefore, series.getOccurrencesCreated());
+    }
+    @Test
+    @DisplayName("Should preserve recurrence sequence when canceling an occurrence")
+    void test_38() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Integer originalSequence = currentTask.getRecurrenceSequence();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalSequence, currentTask.getRecurrenceSequence());
+    }
+    @Test
+    @DisplayName("Should preserve recurrence series association when canceling an occurrence")
+    void test_39() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertSame(series, currentTask.getRecurrenceSeries());
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+    }
+
+    @Test
+    @DisplayName("Should register the correct project in cancellation history")
+    void test_40() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        assertSame(project, captor.getValue().getProject());
+    }
+    @Test
+    @DisplayName("Should register the correct task in cancellation history")
+    void test_41() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        assertSame(currentTask, captor.getValue().getTask());
+    }
+    @Test
+    @DisplayName("Should keep recurrence series active after canceling current occurrence")
+    void test_42() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertEquals(RecurrenceSeriesStatus.ACTIVE, series.getStatus());
+
+        verify(taskRepository).save(currentTask);
+        verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should preserve occurrence count when canceling entire series")
+    void test_43() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        int occurrencesBefore = series.getOccurrencesCreated();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.ENTIRE_SERIES
+        );
+
+        assertEquals(occurrencesBefore, series.getOccurrencesCreated());
+        assertEquals(RecurrenceSeriesStatus.CANCELED, series.getStatus());
+    }
+
+    @Test
+    @DisplayName("Should record cancellation action in task history")
+    void test_44() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        assertEquals(TaskHistoryAction.CANCELED, captor.getValue().getAction());
+    }
+    @Test
+    @DisplayName("Should preserve due date when canceling an occurrence")
+    void test_45() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalDate originalDueDate = currentTask.getDueDate();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalDueDate, currentTask.getDueDate());
+    }
+    @Test
+    @DisplayName("Should preserve due time when canceling an occurrence")
+    void test_46() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalTime originalDueTime = currentTask.getDueTime();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalDueTime, currentTask.getDueTime());
+    }
+    @Test
+    @DisplayName("Should preserve assignee when canceling an occurrence")
+    void test_47() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        User originalAssignee = currentTask.getAssignee();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertSame(originalAssignee, currentTask.getAssignee());
+    }
+
+    @Test
+    @DisplayName("Should preserve priority when canceling an occurrence")
+    void test_48() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        TaskPriority originalPriority = currentTask.getPriority();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalPriority, currentTask.getPriority());
+    }
+    @Test
+    @DisplayName("Should preserve title when canceling an occurrence")
+    void test_49() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        String originalTitle = currentTask.getTitle();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalTitle, currentTask.getTitle());
+    }
+    @Test
+    @DisplayName("Should preserve description when canceling an occurrence")
+    void test_50() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        String originalDescription = currentTask.getDescription();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalDescription, currentTask.getDescription());
+    }
+    @Test
+    @DisplayName("Should preserve categories when canceling an occurrence")
+    void test_51() {
+        currentTask.reopen();
+        currentTask.addCategory(category);
+        mockSeriesLock();
+
+        Set<Category> originalCategories = currentTask.getCategories();
+
+        recurrenceService.cancelOccurrence(
+                currentTask,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(originalCategories, currentTask.getCategories());
+    }
+    @Test
+    @DisplayName("Should register title update in occurrence history")
+    void test_52() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        when(assignee.getId()).thenReturn(10L);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                org.openapitools.jackson.nullable.JsonNullable.of("Updated title"),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined(),
+                org.openapitools.jackson.nullable.JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(
+                currentTask,
+                completedBy,
+                request
+        );
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals("Updated title", currentTask.getTitle());
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("title", history.getFieldName());
+        assertEquals("Review report", history.getOldValue());
+        assertEquals("Updated title", history.getNewValue());
+    }
+    @Test
+    @DisplayName("Should register description update in occurrence history")
+    void test_53() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        when(assignee.getId()).thenReturn(10L);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.of("Updated description"),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals("Updated description", currentTask.getDescription());
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("description", history.getFieldName());
+        assertEquals("Description task", history.getOldValue());
+        assertEquals("Updated description", history.getNewValue());
+    }
+    @Test
+    @DisplayName("Should register priority update in occurrence history")
+    void test_54() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        when(assignee.getId()).thenReturn(10L);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(TaskPriority.LOW),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals(TaskPriority.LOW, currentTask.getPriority());
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("priority", history.getFieldName());
+        assertEquals("HIGH", history.getOldValue());
+        assertEquals("LOW", history.getNewValue());
+    }
+    @Test
+    @DisplayName("Should register due date update in occurrence history")
+    void test_55() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        when(assignee.getId()).thenReturn(10L);
+
+        LocalDate updatedDate = nextDate.plusDays(5);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(updatedDate),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals(updatedDate, currentTask.getDueDate());
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("dueDate", history.getFieldName());
+        assertEquals(startDate.toString(), history.getOldValue());
+        assertEquals(updatedDate.toString(), history.getNewValue());
+    }
+    @Test
+    @DisplayName("Should register due time update in occurrence history")
+    void test_56() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        when(assignee.getId()).thenReturn(10L);
+
+        LocalTime updatedTime = LocalTime.of(14, 30);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(updatedTime),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals(updatedTime, currentTask.getDueTime());
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("dueTime", history.getFieldName());
+        assertEquals("09:30", history.getOldValue());
+        assertEquals("14:30", history.getNewValue());
+    }
+
+    @Test
+    @DisplayName("Should register assignee update in occurrence history")
+    void test_57() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        User newAssignee = mock(User.class);
+
+        when(assignee.getId()).thenReturn(10L);
+        when(newAssignee.getId()).thenReturn(20L);
+        when(userRepository.findById(20L)).thenReturn(Optional.of(newAssignee));
+        when(project.getId()).thenReturn(1L);
+        when(projectMemberRepository.existsByProjectIdAndUserId(1L, 20L))
+                .thenReturn(true);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(20L),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertEquals(newAssignee, currentTask.getAssignee());
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("assignee", history.getFieldName());
+        assertEquals("10", history.getOldValue());
+        assertEquals("20", history.getNewValue());
+    }
+    @Test
+    @DisplayName("Should register categories update in occurrence history")
+    void test_58() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Category newCategory = mock(Category.class);
+
+        when(assignee.getId()).thenReturn(10L);
+        when(newCategory.getId()).thenReturn(20L);
+        when(userRepository.findById(seriesCreator.getId()))
+                .thenReturn(Optional.of(completedBy));
+        when(categoryRepository.findAllByUserId(seriesCreator.getId()))
+                .thenReturn(List.of(newCategory));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(Set.of(20L)),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository).save(captor.capture());
+
+        TaskHistory history = captor.getValue();
+
+        assertTrue(currentTask.getCategories().contains(newCategory));
+        assertEquals(TaskHistoryAction.UPDATED, history.getAction());
+        assertEquals("categories", history.getFieldName());
+        assertEquals("", history.getOldValue());
+        assertEquals("20", history.getNewValue());
+    }
+
+    @Test
+    @DisplayName("Should update details of all pending occurrences")
+    void test_59() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task futureOccurrence = createOccurrence(2, "Review report");
+
+        when(assignee.getId()).thenReturn(10L);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, futureOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 1))
+                .thenReturn(startDate);
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 2))
+                .thenReturn(nextDate);
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.of("Updated title"),
+                JsonNullable.of("Updated description"),
+                JsonNullable.of(TaskPriority.LOW),
+                JsonNullable.of(LocalTime.of(14, 30)),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        assertEquals("Updated title", currentTask.getTitle());
+        assertEquals("Updated title", futureOccurrence.getTitle());
+
+        assertEquals("Updated description", currentTask.getDescription());
+        assertEquals("Updated description", futureOccurrence.getDescription());
+
+        assertEquals(TaskPriority.LOW, currentTask.getPriority());
+        assertEquals(TaskPriority.LOW, futureOccurrence.getPriority());
+
+        assertEquals(LocalTime.of(14, 30), currentTask.getDueTime());
+        assertEquals(LocalTime.of(14, 30), futureOccurrence.getDueTime());
+    }
+    @Test
+    @DisplayName("Should recalculate future occurrence dates")
+    void test_60() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task futureOccurrence = createOccurrence(2, "Review report");
+
+        LocalDate newStartDate = startDate.plusDays(10);
+        LocalDate newFutureDate = newStartDate.plusDays(1);
+
+        when(assignee.getId()).thenReturn(10L);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, futureOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 1))
+                .thenReturn(newStartDate);
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 2))
+                .thenReturn(newFutureDate);
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(newStartDate)
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        assertEquals(newStartDate, series.getStartDate());
+        assertEquals(newStartDate, currentTask.getDueDate());
+        assertEquals(newFutureDate, futureOccurrence.getDueDate());
+    }
+    @Test
+    @DisplayName("Should preserve completed occurrences when updating future occurrences")
+    void test_61() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task completedOccurrence = createOccurrence(2, "Completed task");
+        completedOccurrence.completed();
+
+        Task pendingOccurrence = createOccurrence(3, "Pending task");
+
+        when(assignee.getId()).thenReturn(10L);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, pendingOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 1))
+                .thenReturn(startDate);
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(startDate.plusDays(2));
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.of("Updated title"),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        assertEquals("Completed task", completedOccurrence.getTitle());
+        assertEquals(TaskStatus.DONE, completedOccurrence.getStatus());
+
+        assertEquals("Updated title", currentTask.getTitle());
+        assertEquals("Updated title", pendingOccurrence.getTitle());
+    }
+    @Test
+    @DisplayName("Should preserve canceled occurrences when updating future occurrences")
+    void test_62() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task canceledOccurrence = createOccurrence(2, "Canceled task");
+        canceledOccurrence.cancel();
+
+        Task pendingOccurrence = createOccurrence(3, "Pending task");
+
+        when(assignee.getId()).thenReturn(10L);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, pendingOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 1))
+                .thenReturn(startDate);
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(startDate.plusDays(2));
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.of("Updated title"),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, completedBy, request);
+
+        assertEquals("Canceled task", canceledOccurrence.getTitle());
+        assertEquals(TaskStatus.CANCELED, canceledOccurrence.getStatus());
+
+        assertEquals("Updated title", currentTask.getTitle());
+        assertEquals("Updated title", pendingOccurrence.getTitle());
     }
 }

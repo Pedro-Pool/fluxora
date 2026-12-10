@@ -1,4 +1,4 @@
-package com.fluxora.dto;
+package com.fluxora.dto.request;
 
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;

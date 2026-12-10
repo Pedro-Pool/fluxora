@@ -546,4 +546,125 @@ class RecurrenceDateCalculatorTest {
 
         assertEquals(LocalDate.of(2027, 5, 31), result);
     }
+
+    @Test
+    @DisplayName("Should return start date for the first occurrence sequence")
+    void test_23() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                project,
+                user,
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.of(2027, 1, 10),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        LocalDate result = calculator.calculateDateBySequence(series, 1);
+
+        assertEquals(LocalDate.of(2027, 1, 10), result);
+    }
+
+    @Test
+    @DisplayName("Should calculate daily occurrence date by sequence")
+    void test_24() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                project,
+                user,
+                RecurrenceFrequency.DAILY,
+                2,
+                LocalDate.of(2027, 1, 10),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        LocalDate result = calculator.calculateDateBySequence(series, 4);
+
+        assertEquals(LocalDate.of(2027, 1, 16), result);
+    }
+
+    @Test
+    @DisplayName("Should calculate weekly occurrence date respecting selected weekdays and interval")
+    void test_25() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                project,
+                user,
+                RecurrenceFrequency.WEEKLY,
+                2,
+                LocalDate.of(2027, 1, 6),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of(
+                        RecurrenceWeekDay.MONDAY,
+                        RecurrenceWeekDay.WEDNESDAY,
+                        RecurrenceWeekDay.FRIDAY
+                )
+        );
+
+        LocalDate result = calculator.calculateDateBySequence(series, 4);
+
+        assertEquals(LocalDate.of(2027, 1, 20), result);
+    }
+
+    @Test
+    @DisplayName("Should preserve original day when calculating monthly occurrence by sequence")
+    void test_26() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                project,
+                user,
+                RecurrenceFrequency.MONTHLY,
+                1,
+                LocalDate.of(2027, 1, 31),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        LocalDate result = calculator.calculateDateBySequence(series, 4);
+
+        assertEquals(LocalDate.of(2027, 4, 30), result);
+    }
+
+    @Test
+    @DisplayName("Should reject invalid occurrence sequence")
+    void test_27() {
+        RecurrenceSeries series = new RecurrenceSeries(
+                project,
+                user,
+                RecurrenceFrequency.DAILY,
+                1,
+                LocalDate.of(2027, 1, 10),
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        assertAll(
+                () -> assertThrows(
+                        IllegalArgumentException.class,
+                        () -> calculator.calculateDateBySequence(series, 0)
+                ),
+                () -> assertThrows(
+                        IllegalArgumentException.class,
+                        () -> calculator.calculateDateBySequence(series, -1)
+                )
+        );
+    }
 }

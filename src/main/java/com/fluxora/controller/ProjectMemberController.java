@@ -1,7 +1,7 @@
 package com.fluxora.controller;
 
-import com.fluxora.dto.ProjectMemberRequest;
-import com.fluxora.dto.ProjectMemberResponse;
+import com.fluxora.dto.request.ProjectMemberRequest;
+import com.fluxora.dto.response.ProjectMemberResponse;
 import com.fluxora.entity.ProjectMember;
 import com.fluxora.service.ProjectMemberService;
 import jakarta.validation.Valid;

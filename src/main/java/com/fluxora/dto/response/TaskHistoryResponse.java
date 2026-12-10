@@ -1,4 +1,4 @@
-package com.fluxora.dto;
+package com.fluxora.dto.response;
 
 import com.fluxora.entity.TaskHistory;
 import com.fluxora.enums.TaskHistoryAction;

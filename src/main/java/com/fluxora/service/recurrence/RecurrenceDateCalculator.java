@@ -31,6 +31,28 @@ public class RecurrenceDateCalculator {
         };
     }
 
+    public LocalDate calculateDateBySequence(RecurrenceSeries series, int sequence) {
+        if (series == null) {
+            throw new IllegalArgumentException("Recurrence series is mandatory");
+        }
+
+        if (sequence <= 0) {
+            throw new IllegalArgumentException("Recurrence sequence must be positive");
+        }
+
+        if (sequence == 1) {
+            return series.getStartDate();
+        }
+
+        LocalDate currentDate = series.getStartDate();
+
+        for (int i = 2;i <= sequence; i++) {
+            currentDate = calculateNextDate(series, currentDate);
+        }
+
+        return currentDate;
+    }
+
     private LocalDate calculateNextWeekDate(RecurrenceSeries series, LocalDate currentDate) {
         LocalDate startDate = series.getStartDate();
         int interval = series.getIntervalValue();

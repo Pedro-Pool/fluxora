@@ -1,4 +1,4 @@
-package com.fluxora.dto;
+package com.fluxora.dto.response;
 
 import com.fluxora.entity.Task;
 import com.fluxora.enums.TaskPriority;

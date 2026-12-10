@@ -1,4 +1,4 @@
-package com.fluxora.dto;
+package com.fluxora.dto.request;
 
 import com.fluxora.enums.ProjectRole;
 import jakarta.validation.constraints.Email;

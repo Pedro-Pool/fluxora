@@ -1,5 +1,6 @@
 package com.fluxora.dto;
 
+import com.fluxora.dto.request.RecurrenceRequest;
 import com.fluxora.enums.RecurrenceEndType;
 import com.fluxora.enums.RecurrenceFrequency;
 import com.fluxora.enums.RecurrenceWeekDay;

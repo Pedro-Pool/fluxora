@@ -1,9 +1,9 @@
 package com.fluxora.service;
 
 
-import com.fluxora.dto.SubtaskRequest;
-import com.fluxora.dto.SubtaskResponse;
-import com.fluxora.dto.SubtaskUpdateRequest;
+import com.fluxora.dto.request.SubtaskRequest;
+import com.fluxora.dto.response.SubtaskResponse;
+import com.fluxora.dto.request.SubtaskUpdateRequest;
 import com.fluxora.entity.Task;
 import com.fluxora.entity.TaskHistory;
 import com.fluxora.entity.User;

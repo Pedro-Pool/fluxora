@@ -2,7 +2,7 @@ package com.fluxora.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fluxora.config.JwtAuthenticationFilter;
-import com.fluxora.dto.TaskCommentRequest;
+import com.fluxora.dto.request.TaskCommentRequest;
 import com.fluxora.entity.TaskComment;
 import com.fluxora.entity.Task;
 import com.fluxora.entity.User;

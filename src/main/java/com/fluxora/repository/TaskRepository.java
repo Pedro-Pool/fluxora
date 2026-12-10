@@ -1,6 +1,6 @@
 package com.fluxora.repository;
 
-import com.fluxora.dto.TaskStatisticsResponse;
+import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.Task;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
@@ -238,5 +238,19 @@ public interface TaskRepository extends JpaRepository<Task, Long>{
     Optional<Task> findByRecurrenceSeriesIdAndSequence(
             @Param("seriesId") Long seriesId,
             @Param("sequence") Integer sequence
+    );
+
+    @Query("""
+            SELECT t
+            FROM Task t
+            WHERE t.recurrenceSeries.id = :seriesId
+                AND t.status NOT IN (
+                com.fluxora.enums.TaskStatus.DONE,
+                com.fluxora.enums.TaskStatus.CANCELED
+                )
+            ORDER BY t.dueDate ASC, t.recurreceSequence ASC
+            """)
+    List<Task> findPendingOccurrencesByRecurrenceSeriesId(
+            @Param("seriesId") Long seriesId
     );
 }

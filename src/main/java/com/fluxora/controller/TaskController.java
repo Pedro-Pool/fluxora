@@ -1,9 +1,10 @@
 package com.fluxora.controller;
 
-import com.fluxora.dto.TaskRequest;
-import com.fluxora.dto.TaskResponse;
-import com.fluxora.dto.TaskStatisticsResponse;
+import com.fluxora.dto.request.TaskRequest;
+import com.fluxora.dto.response.TaskResponse;
+import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.Task;
+import com.fluxora.enums.RecurrenceCancellationScope;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
 import com.fluxora.service.CategoryService;
@@ -176,8 +177,11 @@ public class TaskController {
         return ResponseEntity.ok(TaskResponse.from(task));
     }
     @PatchMapping("/tasks/{id}/cancel")
-    public ResponseEntity<TaskResponse> cancel(@PathVariable Long id, Authentication authentication){
-        Task task = taskService.cancel(id, authentication.getName());
+    public ResponseEntity<TaskResponse> cancel(
+            @PathVariable Long id,
+            @RequestParam(required = false) RecurrenceCancellationScope scope,
+            Authentication authentication){
+        Task task = taskService.cancel(id, authentication.getName(), scope);
 
         return ResponseEntity.ok(TaskResponse.from(task));
     }

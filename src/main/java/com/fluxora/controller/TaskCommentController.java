@@ -1,9 +1,8 @@
 package com.fluxora.controller;
 
 
-import com.fluxora.dto.TaskCommentRequest;
-import com.fluxora.dto.TaskCommentResponse;
-import com.fluxora.entity.TaskComment;
+import com.fluxora.dto.request.TaskCommentRequest;
+import com.fluxora.dto.response.TaskCommentResponse;
 import com.fluxora.service.TaskCommentService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;

@@ -1,7 +1,7 @@
 package com.fluxora.mapper;
 
 import com.fluxora.entity.Task;
-import com.fluxora.dto.SubtaskResponse;
+import com.fluxora.dto.response.SubtaskResponse;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
 import org.junit.jupiter.api.DisplayName;

@@ -1,7 +1,7 @@
 package com.fluxora.repository;
 
 import com.fluxora.config.AbstractIntegrationTest;
-import com.fluxora.dto.TaskStatisticsResponse;
+import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.*;
 import com.fluxora.enums.ProjectRole;
 import com.fluxora.enums.TaskPriority;

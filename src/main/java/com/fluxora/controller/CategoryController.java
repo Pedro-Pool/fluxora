@@ -1,7 +1,7 @@
 package com.fluxora.controller;
 
-import com.fluxora.dto.CategoryRequest;
-import com.fluxora.dto.CategoryResponse;
+import com.fluxora.dto.request.CategoryRequest;
+import com.fluxora.dto.response.CategoryResponse;
 import com.fluxora.service.CategoryService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;

@@ -1,6 +1,6 @@
 package com.fluxora.validation.recurrence;
 
-import com.fluxora.dto.RecurrenceRequest;
+import com.fluxora.dto.request.RecurrenceRequest;
 import com.fluxora.enums.RecurrenceEndType;
 import com.fluxora.enums.RecurrenceFrequency;
 import jakarta.validation.ConstraintValidator;

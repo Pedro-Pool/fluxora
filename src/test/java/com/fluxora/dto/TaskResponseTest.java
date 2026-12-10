@@ -1,5 +1,6 @@
 package com.fluxora.dto;
 
+import com.fluxora.dto.response.TaskResponse;
 import com.fluxora.entity.Task;
 import com.fluxora.entity.User;
 import org.junit.jupiter.api.DisplayName;

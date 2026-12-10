@@ -1,6 +1,6 @@
 package com.fluxora.mapper;
 
-import com.fluxora.dto.SubtaskResponse;
+import com.fluxora.dto.response.SubtaskResponse;
 import com.fluxora.entity.Task;
 
 public class SubtaskMapper {

@@ -1,7 +1,7 @@
 package com.fluxora.controller;
 
 import com.fluxora.config.JwtAuthenticationFilter;
-import com.fluxora.dto.TaskStatisticsResponse;
+import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.Task;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
@@ -302,14 +302,14 @@ class TaskControllerTest {
         Task task = createTask("Study java", "Practice tests");
         task.cancel();
 
-        when(taskService.cancel(1L, EMAIL)).thenReturn(task);
+        when(taskService.cancel(1L, EMAIL, null)).thenReturn(task);
 
         mockMvc.perform(patch("/api/tasks/1/cancel")
                         .principal(authentication()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELED"));
 
-        verify(taskService).cancel(1L, EMAIL);
+        verify(taskService).cancel(1L, EMAIL, null);
     }
     @Test
     @WithMockUser(username = EMAIL)

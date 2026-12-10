@@ -1,6 +1,6 @@
 package com.fluxora.controller;
 
-import com.fluxora.dto.TaskHistoryResponse;
+import com.fluxora.dto.response.TaskHistoryResponse;
 import com.fluxora.service.TaskHistoryService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;

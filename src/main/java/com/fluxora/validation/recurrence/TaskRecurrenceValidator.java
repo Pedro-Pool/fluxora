@@ -1,6 +1,6 @@
 package com.fluxora.validation.recurrence;
 
-import com.fluxora.dto.TaskRequest;
+import com.fluxora.dto.request.TaskRequest;
 import com.fluxora.enums.TaskStatus;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;

@@ -2,9 +2,9 @@
 package com.fluxora.controller;
 
 import com.fluxora.config.JwtAuthenticationFilter;
-import com.fluxora.dto.SubtaskRequest;
-import com.fluxora.dto.SubtaskResponse;
-import com.fluxora.dto.SubtaskUpdateRequest;
+import com.fluxora.dto.request.SubtaskRequest;
+import com.fluxora.dto.response.SubtaskResponse;
+import com.fluxora.dto.request.SubtaskUpdateRequest;
 import com.fluxora.enums.TaskPriority;
 import com.fluxora.enums.TaskStatus;
 import com.fluxora.exception.TaskNotFoundException;

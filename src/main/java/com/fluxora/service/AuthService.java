@@ -1,7 +1,7 @@
 package com.fluxora.service;
 
-import com.fluxora.dto.LoginRequest;
-import com.fluxora.dto.LoginResponse;
+import com.fluxora.dto.request.LoginRequest;
+import com.fluxora.dto.response.LoginResponse;
 import com.fluxora.entity.User;
 import com.fluxora.repository.UserRepository;
 import org.springframework.security.authentication.BadCredentialsException;

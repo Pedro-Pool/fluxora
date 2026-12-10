@@ -1,9 +1,9 @@
 package com.fluxora.controller;
 
-import com.fluxora.dto.LoginRequest;
-import com.fluxora.dto.LoginResponse;
-import com.fluxora.dto.UserRegistrationRequest;
-import com.fluxora.dto.UserResponse;
+import com.fluxora.dto.request.LoginRequest;
+import com.fluxora.dto.response.LoginResponse;
+import com.fluxora.dto.request.UserRegistrationRequest;
+import com.fluxora.dto.response.UserResponse;
 import com.fluxora.entity.User;
 import com.fluxora.service.AuthService;
 import com.fluxora.service.UserService;
