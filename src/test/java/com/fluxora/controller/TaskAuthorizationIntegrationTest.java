@@ -6,6 +6,7 @@ import com.fluxora.entity.*;
 import com.fluxora.enums.*;
 import com.fluxora.repository.*;
 import com.fluxora.service.*;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.swing.text.html.parser.Entity;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -74,6 +76,9 @@ class TaskAuthorizationIntegrationTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private RecurrenceSeriesHistoryRepository recurrenceSeriesHistoryRepository;
+
     @MockitoSpyBean
     private TaskHistoryRepository taskHistoryRepository;
 
@@ -81,7 +86,13 @@ class TaskAuthorizationIntegrationTest {
     private SubtaskService subtaskService;
 
     @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
     private RecurrenceSeriesRepository recurrenceSeriesRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -142,6 +153,9 @@ class TaskAuthorizationIntegrationTest {
 
     @AfterEach
     void tearDown() {
+
+        recurrenceSeriesHistoryRepository.deleteAll();
+
         if (userA != null && userA.getId() != null) {
             taskHistoryRepository.deleteAllByUserId(userA.getId());
         }
@@ -229,6 +243,74 @@ class TaskAuthorizationIntegrationTest {
                     .map(Category::getId)
                     .collect(java.util.stream.Collectors.toSet());
         });
+    }
+
+    private List<Task> createThreeDailyOccurrences() {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task first = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Original description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                LocalTime.of(9, 0),
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        RecurrenceSeries series = first.getRecurrenceSeries();
+
+        Task second = createRecurrenceOccurrence(
+                series, userA,
+                "Recurring task", "Original description",
+                startDate.plusDays(1), LocalTime.of(9, 0), 2
+        );
+
+        Task third = createRecurrenceOccurrence(
+                series, userA,
+                "Recurring task", "Original description",
+                startDate.plusDays(2), LocalTime.of(9, 0), 3
+        );
+
+        return List.of(first, second, third);
+    }
+
+    private Task createRecurrenceOccurrence(
+            RecurrenceSeries series,
+            User creator,
+            String title,
+            String description,
+            LocalDate dueDate,
+            LocalTime dueTime,
+            Integer sequence
+    ) {
+        Task task = new Task(title, description);
+        task.assignTo(series.getProject());
+        task.setCreatedBy(creator);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                dueDate,
+                dueTime
+        );
+        task.associateWithRecurrenceSeries(series, sequence);
+
+        return taskRepository.save(task);
     }
 
     @Test
@@ -2056,5 +2138,601 @@ class TaskAuthorizationIntegrationTest {
         assertEquals(2, persistedSeries.getOccurrencesCreated());
 
         assertTrue(taskRepository.findByRecurrenceSeriesIdAndSequence(seriesId, 2).isPresent());
+    }
+
+    @Test
+    @DisplayName("Should update a single recurrence occurrence through the API")
+    void test_57() throws Exception {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Original description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                LocalTime.of(9, 0),
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        String requestBody = """
+            {
+                "scope": "THIS_OCCURRENCE",
+                "title": "Updated occurrence",
+                "description": "Updated description"
+            }
+            """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        firstOccurrence.getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(firstOccurrence.getId()))
+                .andExpect(jsonPath("$.title").value("Updated occurrence"))
+                .andExpect(jsonPath("$.description").value("Updated description"));
+
+        String persistedTitle = jdbcTemplate.queryForObject(
+                "SELECT title FROM tasks WHERE id = ?",
+                String.class,
+                firstOccurrence.getId()
+        );
+
+        String persistedDescription = jdbcTemplate.queryForObject(
+                "SELECT description FROM tasks WHERE id = ?",
+                String.class,
+                firstOccurrence.getId()
+        );
+
+        Task persistedTask = taskRepository.findById(firstOccurrence.getId()).orElseThrow();
+
+        assertEquals("Updated occurrence", persistedTitle);
+        assertEquals("Updated description", persistedDescription);
+        assertEquals(TaskStatus.TODO, persistedTask.getStatus());
+    }
+    @Test
+    @DisplayName("Should update title and description of current and future recurrence occurrences")
+    void test_58() throws Exception {
+        LocalDate startDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+
+        RecurrenceRequest recurrence = new RecurrenceRequest(
+                RecurrenceFrequency.DAILY,
+                1,
+                startDate,
+                null,
+                "America/Sao_Paulo",
+                RecurrenceEndType.NEVER,
+                null,
+                null,
+                Set.of()
+        );
+
+        Task firstOccurrence = taskService.create(
+                projectA.getId(),
+                "Recurring task",
+                "Original description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                startDate,
+                LocalTime.of(9, 0),
+                null,
+                recurrence,
+                userA.getEmail()
+        );
+
+        RecurrenceSeries series = firstOccurrence.getRecurrenceSeries();
+
+        Task secondOccurrence = createRecurrenceOccurrence(
+                series, userA,
+                "Recurring task", "Original description",
+                startDate.plusDays(1), LocalTime.of(9, 0), 2
+        );
+
+        Task thirdOccurrence = createRecurrenceOccurrence(
+                series, userA,
+                "Recurring task", "Original description",
+                startDate.plusDays(2), LocalTime.of(9, 0), 3
+        );
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "title": "Updated recurring task",
+            "description": "Updated recurring description"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        firstOccurrence.getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        assertEquals(
+                "Updated recurring task",
+                taskRepository.findById(firstOccurrence.getId()).orElseThrow().getTitle()
+        );
+        assertEquals(
+                "Updated recurring task",
+                taskRepository.findById(secondOccurrence.getId()).orElseThrow().getTitle()
+        );
+        assertEquals(
+                "Updated recurring task",
+                taskRepository.findById(thirdOccurrence.getId()).orElseThrow().getTitle()
+        );
+
+        assertEquals(
+                "Updated recurring description",
+                taskRepository.findById(firstOccurrence.getId()).orElseThrow().getDescription()
+        );
+        assertEquals(
+                "Updated recurring description",
+                taskRepository.findById(secondOccurrence.getId()).orElseThrow().getDescription()
+        );
+        assertEquals(
+                "Updated recurring description",
+                taskRepository.findById(thirdOccurrence.getId()).orElseThrow().getDescription()
+        );
+    }
+    @Test
+    @DisplayName("Should update priority of current and future recurrence occurrences")
+    void test_59() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "priority": "HIGH"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        for (Task occurrence : occurrences) {
+            Task updated = taskRepository.findById(occurrence.getId()).orElseThrow();
+            assertEquals(TaskPriority.HIGH, updated.getPriority());
+        }
+    }
+    @Test
+    @DisplayName("Should update due time of current and future recurrence occurrences")
+    void test_60() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "dueTime": "11:30:00"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        for (Task occurrence : occurrences) {
+            Task updated = taskRepository.findById(occurrence.getId()).orElseThrow();
+            assertEquals(LocalTime.of(11, 30), updated.getDueTime());
+        }
+    }
+    @Test
+    @DisplayName("Should update assignee of current and future recurrence occurrences")
+    void test_61() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "assigneeId": %d
+        }
+        """.formatted(userC.getId());
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        for (Task occurrence : occurrences) {
+            Task updated = taskRepository.findById(occurrence.getId()).orElseThrow();
+
+            assertNotNull(updated.getAssignee());
+            assertEquals(userC.getId(), updated.getAssignee().getId());
+        }
+    }
+    @Test
+    @DisplayName("Should update categories of current and future recurrence occurrences")
+    void test_62() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "categoryIds": [%d]
+        }
+        """.formatted(categoryA.getId());
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        for (Task occurrence : occurrences) {
+            Set<Long> categoryIds = getTaskCategoryIds(occurrence.getId());
+
+            assertTrue(categoryIds.contains(categoryA.getId()));
+        }
+    }
+    @Test
+    @DisplayName("Should update recurrence frequency")
+    void test_63() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "frequency": "WEEKLY",
+            "weekDays": ["MONDAY"]
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        transactionTemplate.executeWithoutResult(status -> {
+            RecurrenceSeries updatedSeries = recurrenceSeriesRepository
+                    .findById(occurrences.getFirst().getRecurrenceSeries().getId())
+                    .orElseThrow();
+
+            assertEquals(RecurrenceFrequency.WEEKLY, updatedSeries.getFrequency());
+            assertEquals(
+                    Set.of(RecurrenceWeekDay.MONDAY),
+                    updatedSeries.getWeekDays()
+            );
+        });
+    }
+    @Test
+    @DisplayName("Should recalculate occurrence dates when recurrence start date changes")
+    void test_64() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        LocalDate newStartDate = LocalDate.now(
+                ZoneId.of("America/Sao_Paulo")
+        ).plusDays(5);
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "startDate": "%s"
+        }
+        """.formatted(newStartDate);
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.get(0).getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        assertEquals(
+                newStartDate,
+                taskRepository.findById(occurrences.get(0).getId())
+                        .orElseThrow().getDueDate()
+        );
+
+        assertEquals(
+                newStartDate.plusDays(1),
+                taskRepository.findById(occurrences.get(1).getId())
+                        .orElseThrow().getDueDate()
+        );
+
+        assertEquals(
+                newStartDate.plusDays(2),
+                taskRepository.findById(occurrences.get(2).getId())
+                        .orElseThrow().getDueDate()
+        );
+    }
+
+    @Test
+    @DisplayName("Should preserve completed occurrences when updating recurrence series")
+    void test_65() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        Task completedOccurrence = taskRepository
+                .findById(occurrences.get(1).getId())
+                .orElseThrow();
+
+        completedOccurrence.completed();
+        taskRepository.save(completedOccurrence);
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "title": "Updated recurring task",
+            "priority": "HIGH"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.get(0).getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        Task first = taskRepository.findById(occurrences.get(0).getId())
+                .orElseThrow();
+
+        Task completed = taskRepository.findById(occurrences.get(1).getId())
+                .orElseThrow();
+
+        Task third = taskRepository.findById(occurrences.get(2).getId())
+                .orElseThrow();
+
+        assertEquals("Updated recurring task", first.getTitle());
+        assertEquals(TaskPriority.HIGH, first.getPriority());
+
+        assertEquals(TaskStatus.DONE, completed.getStatus());
+        assertEquals("Recurring task", completed.getTitle());
+        assertEquals(TaskPriority.MEDIUM, completed.getPriority());
+
+        assertEquals("Updated recurring task", third.getTitle());
+        assertEquals(TaskPriority.HIGH, third.getPriority());
+    }
+
+    @Test
+    @DisplayName("Should preserve previous occurrences when updating future recurrence")
+    void test_66() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "title": "Updated recurring task"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.get(1).getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+
+        Task first = taskRepository.findById(occurrences.get(0).getId()).orElseThrow();
+        Task second = taskRepository.findById(occurrences.get(1).getId()).orElseThrow();
+        Task third = taskRepository.findById(occurrences.get(2).getId()).orElseThrow();
+
+        assertEquals("Recurring task", first.getTitle());
+        assertEquals("Updated recurring task", second.getTitle());
+        assertEquals("Updated recurring task", third.getTitle());
+    }
+    @Test
+    @DisplayName("Should update only selected occurrence with THIS_OCCURRENCE scope")
+    void test_67() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_OCCURRENCE",
+            "title": "Only this occurrence"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.get(1).getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Only this occurrence"));
+
+        Task first = taskRepository.findById(occurrences.get(0).getId()).orElseThrow();
+        Task second = taskRepository.findById(occurrences.get(1).getId()).orElseThrow();
+        Task third = taskRepository.findById(occurrences.get(2).getId()).orElseThrow();
+
+        assertEquals("Recurring task", first.getTitle());
+        assertEquals("Only this occurrence", second.getTitle());
+        assertEquals("Recurring task", third.getTitle());
+    }
+    @Test
+    @DisplayName("Should reject recurrence update when series is canceled")
+    void test_68() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        RecurrenceSeries series = occurrences.getFirst().getRecurrenceSeries();
+
+        transactionTemplate.executeWithoutResult(status -> {
+            RecurrenceSeries managedSeries = recurrenceSeriesRepository
+                    .findById(series.getId())
+                    .orElseThrow();
+
+            managedSeries.cancel();
+        });
+
+        String requestBody = """
+        {
+            "scope": "THIS_AND_FUTURE",
+            "title": "Updated task"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isBadRequest());
+    }
+    @Test
+    @DisplayName("Should reject update of completed recurrence occurrence")
+    void test_69() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        Task completed = occurrences.getFirst();
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task managedTask = taskRepository.findById(completed.getId()).orElseThrow();
+            managedTask.completed();
+        });
+
+        String requestBody = """
+        {
+            "scope": "THIS_OCCURRENCE",
+            "title": "Updated task"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        completed.getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isBadRequest());
+    }
+    @Test
+    @DisplayName("Should reject update of canceled recurrence occurrence")
+    void test_70() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        Task canceled = occurrences.getFirst();
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task managedTask = taskRepository.findById(canceled.getId()).orElseThrow();
+            managedTask.cancel();
+        });
+
+        String requestBody = """
+        {
+            "scope": "THIS_OCCURRENCE",
+            "title": "Updated task"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        canceled.getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isBadRequest());
+    }
+    @Test
+    @DisplayName("Should reject recurrence update without scope")
+    void test_71() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "title": "Updated task"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isBadRequest());
+    }
+    @Test
+    @DisplayName("Should reject recurrence update for non-recurring task")
+    void test_72() throws Exception {
+        String requestBody = """
+        {
+            "scope": "THIS_OCCURRENCE",
+            "title": "Updated task"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        taskA.getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isBadRequest());
+    }
+    @Test
+    @DisplayName("Should reject recurrence update from user without project membership")
+    void test_73() throws Exception {
+        List<Task> occurrences = createThreeDailyOccurrences();
+
+        String requestBody = """
+        {
+            "scope": "THIS_OCCURRENCE",
+            "title": "Unauthorized update"
+        }
+        """;
+
+        mockMvc.perform(patch(
+                        "/api/tasks/{id}/recurrence",
+                        occurrences.getFirst().getId()
+                )
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isNotFound());
     }
 }

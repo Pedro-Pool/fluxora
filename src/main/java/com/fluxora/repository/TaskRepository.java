@@ -24,7 +24,7 @@ public interface TaskRepository extends JpaRepository<Task, Long>{
     boolean existsByParentTaskIdAndStatusNotIn(Long parentTaskId, Collection<TaskStatus> statuses);
 
     @Query("""
-            SELECT new com.fluxora.dto.TaskStatisticsResponse(
+            SELECT new com.fluxora.dto.response.TaskStatisticsResponse(
                 COUNT(t),
                 COUNT(CASE WHEN t.status = com.fluxora.enums.TaskStatus.TODO THEN 1 ELSE NULL END),
                 COUNT(CASE WHEN t.status = com.fluxora.enums.TaskStatus.IN_PROGRESS THEN 1 ELSE NULL END),
@@ -248,7 +248,7 @@ public interface TaskRepository extends JpaRepository<Task, Long>{
                 com.fluxora.enums.TaskStatus.DONE,
                 com.fluxora.enums.TaskStatus.CANCELED
                 )
-            ORDER BY t.dueDate ASC, t.recurreceSequence ASC
+            ORDER BY t.dueDate ASC, t.recurrenceSequence ASC
             """)
     List<Task> findPendingOccurrencesByRecurrenceSeriesId(
             @Param("seriesId") Long seriesId

@@ -1,6 +1,7 @@
 package com.fluxora.service;
 
 import com.fluxora.dto.request.RecurrenceRequest;
+import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.*;
 import com.fluxora.enums.RecurrenceCancellationScope;
@@ -11,6 +12,7 @@ import com.fluxora.repository.*;
 import com.fluxora.exception.TaskNotFoundException;
 import com.fluxora.service.recurrence.RecurrenceService;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -346,6 +348,26 @@ public class TaskService {
 
         return task;
     }
+
+    @Transactional
+    public Task updateOccurrence(Long id, RecurrenceUpdateRequest request, String email) {
+        if (request == null) {
+            throw new IllegalArgumentException("Recurrence update request is required");
+        }
+
+        User user = findUserByEmail(email);
+        Task task = findTaskByIdAndMember(id, user.getId());
+
+        if (task.getRecurrenceSeries() == null) {
+            throw new IllegalArgumentException("Task does not belong to a recurrence series");
+        }
+
+        recurrenceService.updateOccurrence(task, user, request);
+
+        return taskRepository.findById(task.getId())
+                .orElseThrow(() -> new EntityNotFoundException("Task not found"));
+    }
+
     @Transactional
     public Task complete(Long id, String email){
         User user = findUserByEmail(email);

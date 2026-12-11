@@ -8,6 +8,7 @@ import com.fluxora.repository.*;
 import jakarta.persistence.EntityManager;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -28,6 +29,7 @@ public class RecurrenceService {
     private final UserRepository userRepository;
     private final CategoryRepository categoryRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final RecurrenceSeriesHistoryRepository recurrenceSeriesHistoryRepository;
     private final EntityManager entityManager;
 
     public RecurrenceService(
@@ -38,6 +40,7 @@ public class RecurrenceService {
             UserRepository userRepository,
             CategoryRepository categoryRepository,
             ProjectMemberRepository projectMemberRepository,
+            RecurrenceSeriesHistoryRepository recurrenceSeriesHistoryRepository,
             EntityManager entityManager) {
         this.taskRepository = taskRepository;
         this.recurrenceSeriesRepository = recurrenceSeriesRepository;
@@ -46,6 +49,7 @@ public class RecurrenceService {
         this.userRepository = userRepository;
         this.categoryRepository = categoryRepository;
         this.projectMemberRepository = projectMemberRepository;
+        this.recurrenceSeriesHistoryRepository = recurrenceSeriesHistoryRepository;
         this.entityManager = entityManager;
     }
 
@@ -159,6 +163,7 @@ public class RecurrenceService {
         return savedTask;
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void updateOccurrence(
             Task currentTask,
             User updatedBy,
@@ -207,11 +212,13 @@ public class RecurrenceService {
             return;
         }
 
-        updateSeriesConfiguration(series, request);
+        updateSeriesConfiguration(series, request, updatedBy);
 
         recalculatePendingOccurrences(series);
 
-        updatePendingOccurrencesDetails(series, request, assignee, updatedBy, updatedBy.getId());
+        updatePendingOccurrencesDetails(
+                series, request, assignee, updatedBy, updatedBy.getId(), currentTask.getRecurrenceSequence()
+        );
     }
 
     public void cancelOccurrence(Task currentTask, User canceledBy, RecurrenceCancellationScope scope) {
@@ -353,7 +360,20 @@ public class RecurrenceService {
         saveFieldHistory(task, updatedBy, "assignee", oldAssignee, newAssignee);
     }
 
-    private void updateSeriesConfiguration(RecurrenceSeries series, RecurrenceUpdateRequest request) {
+    private void updateSeriesConfiguration(
+            RecurrenceSeries series,
+            RecurrenceUpdateRequest request,
+            User updatedBy) {
+
+        RecurrenceFrequency oldFrequency = series.getFrequency();
+        Integer oldIntervalValue = series.getIntervalValue();
+        LocalDate oldStartDate = series.getStartDate();
+        LocalTime oldStartTime = series.getStartTime();
+        String oldTimezone = series.getTimezone();
+        RecurrenceEndType oldEndType = series.getEndType();
+        LocalDate oldEndDate = series.getEndDate();
+        Integer oldMaxOccurrences = series.getMaxOccurrences();
+        Set<RecurrenceWeekDay> oldWeekDays = series.getWeekDays();
 
         series.updateConfiguration(
                 resolveValue(request.frequency(), series.getFrequency()),
@@ -366,6 +386,50 @@ public class RecurrenceService {
                 resolveValue(request.maxOccurrences(), series.getMaxOccurrences()),
                 resolveValue(request.weekDays(), series.getWeekDays())
         );
+
+        saveSeriesFieldHistory(series, updatedBy, "frequency",
+                oldFrequency != null ? oldFrequency.name() : null,
+                series.getFrequency() != null ? series.getFrequency().name() : null);
+
+        saveSeriesFieldHistory(series, updatedBy, "intervalValue",
+                oldIntervalValue != null ? oldIntervalValue.toString() : null,
+                series.getIntervalValue() != null ? series.getIntervalValue().toString() : null);
+
+        saveSeriesFieldHistory(series, updatedBy, "startDate",
+                oldStartDate != null ? oldStartDate.toString() : null,
+                series.getStartDate() != null ? series.getStartDate().toString() : null);
+
+        saveSeriesFieldHistory(series, updatedBy, "startTime",
+                oldStartTime != null ? oldStartTime.toString() : null,
+                series.getStartTime() != null ? series.getStartTime().toString() : null);
+
+        saveSeriesFieldHistory(series, updatedBy, "timezone",
+                oldTimezone,
+                series.getTimezone());
+
+        saveSeriesFieldHistory(series, updatedBy, "endType",
+                oldEndType != null ? oldEndType.name() : null,
+                series.getEndType() != null ? series.getEndType().name() : null);
+
+        saveSeriesFieldHistory(series, updatedBy, "endDate",
+                oldEndDate != null ? oldEndDate.toString() : null,
+                series.getEndDate() != null ? series.getEndDate().toString() : null);
+
+        saveSeriesFieldHistory(series, updatedBy, "maxOccurrences",
+                oldMaxOccurrences != null ? oldMaxOccurrences.toString() : null,
+                series.getMaxOccurrences() != null ? series.getMaxOccurrences().toString() : null);
+
+        String oldWeekDaysValue = oldWeekDays.stream()
+                .map(Enum::name)
+                .sorted()
+                .collect(Collectors.joining(","));
+
+        String newWeekDaysValue = series.getWeekDays().stream()
+                .map(Enum::name)
+                .sorted()
+                .collect(Collectors.joining(","));
+
+        saveSeriesFieldHistory(series, updatedBy, "weekDays", oldWeekDaysValue, newWeekDaysValue);
     }
 
     private void recalculatePendingOccurrences(RecurrenceSeries series) {
@@ -397,12 +461,17 @@ public class RecurrenceService {
             RecurrenceUpdateRequest request,
             User assignee,
             User updatedBy,
-            Long userId
+            Long userId,
+            Integer fromSequence
     ) {
         List<Task> pendingOccurrences =
                 taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId());
 
         for (Task occurrence : pendingOccurrences) {
+            if (occurrence.getRecurrenceSequence() < fromSequence) {
+                continue;
+            }
+
             User occurrenceAssignee = request.assigneeId().isPresent()
                     ? assignee : occurrence.getAssignee();
 
@@ -514,6 +583,27 @@ public class RecurrenceService {
                 task,
                 updatedBy,
                 TaskHistoryAction.UPDATED,
+                fieldName,
+                oldValue,
+                newValue
+        ));
+    }
+
+    private void saveSeriesFieldHistory(
+            RecurrenceSeries series,
+            User updatedBy,
+            String fieldName,
+            String oldValue,
+            String newValue
+    ) {
+        if (Objects.equals(oldValue, newValue)) {
+            return;
+        }
+
+        recurrenceSeriesHistoryRepository.save(new RecurrenceSeriesHistory(
+                series,
+                series.getProject(),
+                updatedBy,
                 fieldName,
                 oldValue,
                 newValue

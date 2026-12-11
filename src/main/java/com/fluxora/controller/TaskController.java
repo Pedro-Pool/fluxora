@@ -1,5 +1,6 @@
 package com.fluxora.controller;
 
+import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.dto.request.TaskRequest;
 import com.fluxora.dto.response.TaskResponse;
 import com.fluxora.dto.response.TaskStatisticsResponse;
@@ -164,6 +165,18 @@ public class TaskController {
 
         return ResponseEntity.ok(TaskResponse.from(task));
     }
+
+    @PatchMapping("/tasks/{id}/recurrence")
+    public ResponseEntity<TaskResponse> updateOccurrence(
+            @PathVariable Long id,
+            @Valid @RequestBody RecurrenceUpdateRequest request,
+            Authentication authentication
+            ) {
+        Task task = taskService.updateOccurrence(id, request, authentication.getName());
+
+        return ResponseEntity.ok(TaskResponse.from(task));
+    }
+
     @PatchMapping("/tasks/{id}/complete")
     public ResponseEntity<TaskResponse> complete(@PathVariable Long id, Authentication authentication){
         Task task = taskService.complete(id, authentication.getName());

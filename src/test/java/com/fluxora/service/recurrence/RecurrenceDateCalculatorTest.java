@@ -186,7 +186,7 @@ class RecurrenceDateCalculatorTest {
                 user,
                 RecurrenceFrequency.WEEKLY,
                 2,
-                LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10),
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -201,7 +201,7 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 11)
+                LocalDate.of(2026, 12, 12)
         );
 
         assertEquals(LocalDate.of(2026, 12, 21), result);
@@ -215,7 +215,7 @@ class RecurrenceDateCalculatorTest {
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10),
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -244,7 +244,7 @@ class RecurrenceDateCalculatorTest {
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10),
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -258,7 +258,7 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 9)
+                LocalDate.of(2026, 12, 10)
         );
 
         assertEquals(LocalDate.of(2026, 12, 11), result);
@@ -272,7 +272,7 @@ class RecurrenceDateCalculatorTest {
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10),
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -297,7 +297,7 @@ class RecurrenceDateCalculatorTest {
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10),
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -326,7 +326,7 @@ class RecurrenceDateCalculatorTest {
                 user,
                 RecurrenceFrequency.WEEKLY,
                 3,
-                LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10),
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,

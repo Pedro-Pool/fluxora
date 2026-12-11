@@ -1,11 +1,13 @@
 package com.fluxora.service;
 
 import com.fluxora.dto.request.RecurrenceRequest;
+import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.*;
 import com.fluxora.enums.*;
 import com.fluxora.repository.*;
 import com.fluxora.exception.TaskNotFoundException;
+import com.fluxora.service.recurrence.RecurrenceService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +48,9 @@ class TaskServiceTest {
 
     @Mock
     private TaskHistoryRepository taskHistoryRepository;
+
+    @Mock
+    private RecurrenceService recurrenceService;
 
     @Mock
     private EntityManager entityManager;
@@ -2827,5 +2832,277 @@ class TaskServiceTest {
         inOrder.verify(recurrenceSeriesRepository).save(any(RecurrenceSeries.class));
         inOrder.verify(taskRepository).save(any(Task.class));
         inOrder.verify(taskHistoryRepository).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should delegate recurring occurrence update to RecurrenceService")
+    void test_84() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now().plusDays(1),
+                LocalTime.of(9, 0)
+        );
+
+        RecurrenceSeries series = mock(RecurrenceSeries.class);
+
+        when(series.getProject()).thenReturn(project);
+
+        task.associateWithRecurrenceSeries(series, 1);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findById(task.getId()))
+                .thenReturn(Optional.of(task));
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        Task result = taskService.updateOccurrence(1L, request, EMAIL);
+
+        assertSame(task, result);
+
+        verify(recurrenceService, times(1))
+                .updateOccurrence(task, user, request);
+    }
+    @Test
+    @DisplayName("Should delegate THIS_OCCURRENCE update scope")
+    void test_85() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now().plusDays(1),
+                LocalTime.of(9, 0)
+        );
+
+        RecurrenceSeries series = mock(RecurrenceSeries.class);
+
+        when(series.getProject()).thenReturn(project);
+
+        task.associateWithRecurrenceSeries(series, 1);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findById(task.getId()))
+                .thenReturn(Optional.of(task));
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        when(request.scope()).thenReturn(RecurrenceUpdateScope.THIS_OCCURRENCE);
+
+        taskService.updateOccurrence(1L, request, EMAIL);
+
+        verify(recurrenceService).updateOccurrence(
+                task,
+                user,
+                request
+        );
+
+        assertEquals(RecurrenceUpdateScope.THIS_OCCURRENCE, request.scope());
+    }
+    @Test
+    @DisplayName("Should delegate THIS_AND_FUTURE update scope")
+    void test_86() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now().plusDays(1),
+                LocalTime.of(9, 0)
+        );
+
+        RecurrenceSeries series = mock(RecurrenceSeries.class);
+
+        when(series.getProject()).thenReturn(project);
+
+        task.associateWithRecurrenceSeries(series, 1);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findById(task.getId()))
+                .thenReturn(Optional.of(task));
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        when(request.scope()).thenReturn(RecurrenceUpdateScope.THIS_AND_FUTURE);
+
+        taskService.updateOccurrence(1L, request, EMAIL);
+
+        verify(recurrenceService).updateOccurrence(
+                task,
+                user,
+                request
+        );
+
+        assertEquals(RecurrenceUpdateScope.THIS_AND_FUTURE, request.scope());
+    }
+    @Test
+    @DisplayName("Should reject recurring occurrence update when authenticated user is not found")
+    void test_87() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> taskService.updateOccurrence(1L, request, EMAIL)
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+
+        verifyNoInteractions(taskRepository, recurrenceService);
+    }
+    @Test
+    @DisplayName("Should reject recurring occurrence update when task does not exist")
+    void test_88() {
+        mockAuthenticatedUser();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.empty());
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        assertThrows(
+                TaskNotFoundException.class,
+                () -> taskService.updateOccurrence(1L, request, EMAIL)
+        );
+
+        verifyNoInteractions(recurrenceService);
+    }
+    @Test
+    @DisplayName("Should reject recurring occurrence update when task does not belong to user's projects")
+    void test_89() {
+        mockAuthenticatedUser();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.empty());
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        assertThrows(
+                TaskNotFoundException.class,
+                () -> taskService.updateOccurrence(1L, request, EMAIL)
+        );
+
+        verifyNoInteractions(recurrenceService);
+    }
+    @Test
+    @DisplayName("Should reject update when task is not recurring")
+    void test_90() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> taskService.updateOccurrence(1L, request, EMAIL)
+        );
+
+        assertEquals(
+                "Task does not belong to a recurrence series",
+                exception.getMessage()
+        );
+
+        verifyNoInteractions(recurrenceService);
+    }
+    @Test
+    @DisplayName("Should reject recurring occurrence update when request is null")
+    void test_91() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> taskService.updateOccurrence(1L, null, EMAIL)
+        );
+
+        verifyNoInteractions(
+                userRepository,
+                taskRepository,
+                recurrenceService
+        );
+    }
+    @Test
+    @DisplayName("Should not execute regular task update when updating recurring occurrence")
+    void test_92() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now().plusDays(1),
+                LocalTime.of(9, 0)
+        );
+
+        RecurrenceSeries series = mock(RecurrenceSeries.class);
+        when(series.getProject()).thenReturn(project);
+
+        task.associateWithRecurrenceSeries(series, 1);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findById(task.getId()))
+                .thenReturn(Optional.of(task));
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        taskService.updateOccurrence(1L, request, EMAIL);
+
+        verify(recurrenceService, times(1))
+                .updateOccurrence(task, user, request);
+
+        verify(taskRepository, never()).save(any(Task.class));
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should return the same task instance after recurring occurrence update")
+    void test_93() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.now().plusDays(1),
+                LocalTime.of(9, 0)
+        );
+
+        RecurrenceSeries series = mock(RecurrenceSeries.class);
+        when(series.getProject()).thenReturn(project);
+
+        task.associateWithRecurrenceSeries(series, 1);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.findById(task.getId()))
+                .thenReturn(Optional.of(task));
+
+        RecurrenceUpdateRequest request = mock(RecurrenceUpdateRequest.class);
+
+        Task result = taskService.updateOccurrence(1L, request, EMAIL);
+
+        assertSame(task, result);
+
+        verify(recurrenceService, times(1))
+                .updateOccurrence(task, user, request);
     }
 }
