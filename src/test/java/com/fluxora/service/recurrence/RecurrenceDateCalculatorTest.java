@@ -181,12 +181,14 @@ class RecurrenceDateCalculatorTest {
     @Test
     @DisplayName("Should respect a two-week recurrence interval")
     void test_09() {
+        LocalDate startDate = LocalDate.of(2027, 1, 7);
+
         RecurrenceSeries series = new RecurrenceSeries(
                 project,
                 user,
                 RecurrenceFrequency.WEEKLY,
                 2,
-                LocalDate.of(2026, 12, 10),
+                startDate,
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -201,21 +203,23 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 12)
+                LocalDate.of(2027, 1, 9)
         );
 
-        assertEquals(LocalDate.of(2026, 12, 21), result);
+        assertEquals(LocalDate.of(2027, 1, 18), result);
     }
 
     @Test
     @DisplayName("Should calculate next occurrence with multiple selected weekdays")
     void test_10() {
+        LocalDate startDate = LocalDate.of(2027, 1, 7);
+
         RecurrenceSeries series = new RecurrenceSeries(
                 project,
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 10),
+                startDate,
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -230,21 +234,23 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 9)
+                LocalDate.of(2027, 1, 6)
         );
 
-        assertEquals(LocalDate.of(2026, 12, 11), result);
+        assertEquals(LocalDate.of(2027, 1, 8), result);
     }
 
     @Test
     @DisplayName("Should calculate next occurrence when start date is in the middle of the week")
     void test_11() {
+        LocalDate startDate = LocalDate.of(2027, 1, 7);
+
         RecurrenceSeries series = new RecurrenceSeries(
                 project,
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 10),
+                startDate,
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -258,21 +264,23 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 10)
+                LocalDate.of(2027, 1, 7)
         );
 
-        assertEquals(LocalDate.of(2026, 12, 11), result);
+        assertEquals(LocalDate.of(2027, 1, 8), result);
     }
 
     @Test
     @DisplayName("Should not generate occurrences before the recurrence start date")
     void test_12() {
+        LocalDate startDate = LocalDate.of(2027, 1, 7);
+
         RecurrenceSeries series = new RecurrenceSeries(
                 project,
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 10),
+                startDate,
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -283,21 +291,23 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 6)
+                LocalDate.of(2027, 1, 3)
         );
 
-        assertEquals(LocalDate.of(2026, 12, 14), result);
+        assertEquals(LocalDate.of(2027, 1, 11), result);
     }
 
     @Test
     @DisplayName("Should skip weekly occurrence dates that have already passed")
     void test_13() {
+        LocalDate startDate = LocalDate.of(2027, 1, 7);
+
         RecurrenceSeries series = new RecurrenceSeries(
                 project,
                 user,
                 RecurrenceFrequency.WEEKLY,
                 1,
-                LocalDate.of(2026, 12, 10),
+                startDate,
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -312,21 +322,23 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 16)
+                LocalDate.of(2027, 1, 13)
         );
 
-        assertEquals(LocalDate.of(2026, 12, 18), result);
+        assertEquals(LocalDate.of(2027, 1, 15), result);
     }
 
     @Test
     @DisplayName("Should respect a three-week recurrence interval")
     void test_14() {
+        LocalDate startDate = LocalDate.of(2027, 1, 7);
+
         RecurrenceSeries series = new RecurrenceSeries(
                 project,
                 user,
                 RecurrenceFrequency.WEEKLY,
                 3,
-                LocalDate.of(2026, 12, 10),
+                startDate,
                 null,
                 "America/Sao_Paulo",
                 RecurrenceEndType.NEVER,
@@ -341,10 +353,10 @@ class RecurrenceDateCalculatorTest {
 
         LocalDate result = calculator.calculateNextDate(
                 series,
-                LocalDate.of(2026, 12, 11)
+                LocalDate.of(2027, 1, 8)
         );
 
-        assertEquals(LocalDate.of(2026, 12, 28), result);
+        assertEquals(LocalDate.of(2027, 1, 25), result);
     }
 
     @Test

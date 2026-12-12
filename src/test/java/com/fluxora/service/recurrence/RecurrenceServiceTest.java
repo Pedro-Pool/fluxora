@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.openapitools.jackson.nullable.JsonNullable;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -2472,5 +2473,390 @@ class RecurrenceServiceTest {
 
         assertEquals(3, series.getIntervalValue());
     }
+    @Test
+    @DisplayName("Should preserve dates of occurrences before the selected occurrence")
+    void test_77() {
+        currentTask.reopen();
+        mockSeriesLock();
 
+        LocalDate originalFirstDueDate = currentTask.getDueDate();
+        LocalDate newStartDate = startDate.plusDays(10);
+
+        Task selectedOccurrence = createOccurrence(2, "Selected task");
+        Task futureOccurrence = createOccurrence(3, "Future task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(selectedOccurrence, futureOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 2))
+                .thenReturn(newStartDate.plusDays(1));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(newStartDate.plusDays(2));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(), // title
+                JsonNullable.undefined(), // description
+                JsonNullable.undefined(), // priority
+                JsonNullable.undefined(), // dueDate
+                JsonNullable.undefined(), // dueTime
+                JsonNullable.undefined(), // assigneeId
+                JsonNullable.undefined(), // categoryIds
+                JsonNullable.undefined(), // frequency
+                JsonNullable.undefined(), // intervalValue
+                JsonNullable.of(newStartDate), // startDate
+                JsonNullable.undefined(), // startTime
+                JsonNullable.undefined(), // timezone
+                JsonNullable.undefined(), // endType
+                JsonNullable.undefined(), // endDate
+                JsonNullable.undefined(), // maxOccurrences
+                JsonNullable.undefined()  // weekDays
+        );
+
+        recurrenceService.updateOccurrence(selectedOccurrence, completedBy, request);
+
+        assertEquals(originalFirstDueDate, currentTask.getDueDate());
+
+        assertEquals(newStartDate.plusDays(1), selectedOccurrence.getDueDate());
+        assertEquals(newStartDate.plusDays(2), futureOccurrence.getDueDate());
+
+        assertEquals(newStartDate, series.getStartDate());
+    }
+    @Test
+    @DisplayName("Should preserve previous occurrences when updating start date from last occurrence")
+    void test_78() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalDate originalDueDate = currentTask.getDueDate();
+        Task lastOccurrence = createOccurrence(3, "Last task");
+        LocalDate newStartDate = startDate.plusDays(10);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(lastOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(newStartDate.plusDays(2));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(newStartDate),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(lastOccurrence, completedBy, request);
+
+        assertEquals(originalDueDate, currentTask.getDueDate());
+        assertEquals(newStartDate.plusDays(2), lastOccurrence.getDueDate());
+        assertEquals(newStartDate, series.getStartDate());
+    }
+    @Test
+    @DisplayName("Should recalculate only selected and future occurrences when updating start date")
+    void test_79() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalDate originalStartDate = series.getStartDate();
+        LocalDate originalDueDate = currentTask.getDueDate();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        LocalDate newStartDate = originalStartDate.plusDays(5);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 2))
+                .thenReturn(newStartDate.plusDays(1));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(newStartDate.plusDays(2));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(newStartDate),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(secondOccurrence, completedBy, request);
+
+        assertEquals(originalDueDate, currentTask.getDueDate());
+        assertEquals(newStartDate.plusDays(1), secondOccurrence.getDueDate());
+        assertEquals(newStartDate.plusDays(2), thirdOccurrence.getDueDate());
+
+        assertEquals(newStartDate, series.getStartDate());
+    }
+    @Test
+    @DisplayName("Should recalculate future occurrence dates when updating frequency and interval")
+    void test_80() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalDate originalDueDate = currentTask.getDueDate();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 2))
+                .thenReturn(startDate.plusDays(14));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(startDate.plusDays(28));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(RecurrenceFrequency.WEEKLY),
+                JsonNullable.of(2),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(Set.of(RecurrenceWeekDay.MONDAY))
+        );
+
+        recurrenceService.updateOccurrence(secondOccurrence, completedBy, request);
+
+        assertEquals(originalDueDate, currentTask.getDueDate());
+        assertEquals(startDate.plusDays(14), secondOccurrence.getDueDate());
+        assertEquals(startDate.plusDays(28), thirdOccurrence.getDueDate());
+
+        assertEquals(RecurrenceFrequency.WEEKLY, series.getFrequency());
+        assertEquals(2, series.getIntervalValue());
+    }
+    @Test
+    @DisplayName("Should cancel selected and future occurrences")
+    void test_81() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        recurrenceService.cancelOccurrence(
+                secondOccurrence,
+                completedBy,
+                RecurrenceCancellationScope.THIS_AND_FUTURE
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(TaskStatus.CANCELED, secondOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, thirdOccurrence.getStatus());
+
+        assertFalse(series.isActive());
+
+        verify(taskHistoryRepository, times(2)).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should preserve previous occurrences when canceling this and future")
+    void test_82() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        recurrenceService.cancelOccurrence(
+                thirdOccurrence,
+                completedBy,
+                RecurrenceCancellationScope.THIS_AND_FUTURE
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(TaskStatus.TODO, secondOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, thirdOccurrence.getStatus());
+
+        assertFalse(series.isActive());
+
+        verify(taskHistoryRepository, times(1)).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should save history for every canceled future occurrence")
+    void test_83() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+        Task fourthOccurrence = createOccurrence(4, "Fourth task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(
+                        currentTask,
+                        secondOccurrence,
+                        thirdOccurrence,
+                        fourthOccurrence
+                ));
+
+        recurrenceService.cancelOccurrence(
+                secondOccurrence,
+                completedBy,
+                RecurrenceCancellationScope.THIS_AND_FUTURE
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(TaskStatus.CANCELED, secondOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, thirdOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, fourthOccurrence.getStatus());
+
+        ArgumentCaptor<TaskHistory> captor =
+                ArgumentCaptor.forClass(TaskHistory.class);
+
+        verify(taskHistoryRepository, times(3)).save(captor.capture());
+
+        List<TaskHistory> histories = captor.getAllValues();
+
+        assertTrue(histories.stream().allMatch(
+                history -> history.getAction() == TaskHistoryAction.CANCELED
+        ));
+
+        assertTrue(histories.stream().allMatch(
+                history -> "status".equals(history.getFieldName())
+        ));
+    }
+    @Test
+    @DisplayName("Should preserve completed future occurrences when canceling this and future")
+    void test_84() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+
+        Task completedOccurrence = createOccurrence(3, "Completed task");
+        completedOccurrence.completed();
+
+        Task fourthOccurrence = createOccurrence(4, "Fourth task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(
+                        currentTask,
+                        secondOccurrence,
+                        fourthOccurrence
+                ));
+
+        recurrenceService.cancelOccurrence(
+                secondOccurrence,
+                completedBy,
+                RecurrenceCancellationScope.THIS_AND_FUTURE
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(TaskStatus.CANCELED, secondOccurrence.getStatus());
+        assertEquals(TaskStatus.DONE, completedOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, fourthOccurrence.getStatus());
+
+        assertFalse(series.isActive());
+
+        verify(taskHistoryRepository, times(2)).save(any(TaskHistory.class));
+
+        verify(taskHistoryRepository, never()).save(
+                argThat(history -> history.getTask() == completedOccurrence)
+        );
+    }
+    @Test
+    @DisplayName("Should cancel only selected occurrence and keep recurrence series active")
+    void test_85() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        recurrenceService.cancelOccurrence(
+                secondOccurrence,
+                completedBy,
+                RecurrenceCancellationScope.THIS_OCCURRENCE
+        );
+
+        assertEquals(TaskStatus.TODO, currentTask.getStatus());
+        assertEquals(TaskStatus.CANCELED, secondOccurrence.getStatus());
+        assertEquals(TaskStatus.TODO, thirdOccurrence.getStatus());
+
+        assertTrue(series.isActive());
+
+        verify(taskRepository).save(secondOccurrence);
+
+        verify(taskHistoryRepository, times(1)).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("Should cancel all occurrences and recurrence series")
+    void test_86() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+        Task fourthOccurrence = createOccurrence(4, "Fourth task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(
+                        currentTask,
+                        secondOccurrence,
+                        thirdOccurrence,
+                        fourthOccurrence
+                ));
+
+        recurrenceService.cancelOccurrence(
+                secondOccurrence,
+                completedBy,
+                RecurrenceCancellationScope.ENTIRE_SERIES
+        );
+
+        assertEquals(TaskStatus.CANCELED, currentTask.getStatus());
+        assertEquals(TaskStatus.CANCELED, secondOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, thirdOccurrence.getStatus());
+        assertEquals(TaskStatus.CANCELED, fourthOccurrence.getStatus());
+
+        assertFalse(series.isActive());
+        assertEquals(RecurrenceSeriesStatus.CANCELED, series.getStatus());
+
+        verify(taskHistoryRepository, times(4)).save(any(TaskHistory.class));
+    }
 }

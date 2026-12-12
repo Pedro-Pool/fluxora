@@ -214,7 +214,7 @@ public class RecurrenceService {
 
         updateSeriesConfiguration(series, request, updatedBy);
 
-        recalculatePendingOccurrences(series);
+        recalculatePendingOccurrences(series, currentTask.getRecurrenceSequence());
 
         updatePendingOccurrencesDetails(
                 series, request, assignee, updatedBy, updatedBy.getId(), currentTask.getRecurrenceSequence()
@@ -245,8 +245,20 @@ public class RecurrenceService {
             case THIS_OCCURRENCE -> {
                 // The series remains active
             }
-            case THIS_AND_FUTURE -> series.end();
-            case ENTIRE_SERIES -> series.cancel();
+            case THIS_AND_FUTURE -> {
+                series.end();
+
+                cancelFutureOccurrences(
+                        series, currentTask.getRecurrenceSequence(), canceledBy
+                );
+            }
+            case ENTIRE_SERIES -> {
+                series.cancel();
+
+                cancelAllPendingOccurrences(
+                        series, currentTask, canceledBy
+                );
+            }
         }
 
         taskRepository.save(currentTask);
@@ -432,7 +444,7 @@ public class RecurrenceService {
         saveSeriesFieldHistory(series, updatedBy, "weekDays", oldWeekDaysValue, newWeekDaysValue);
     }
 
-    private void recalculatePendingOccurrences(RecurrenceSeries series) {
+    private void recalculatePendingOccurrences(RecurrenceSeries series, Integer fromSequence) {
         List<Task> pendingOccurrences =
                 taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId());
 
@@ -441,6 +453,10 @@ public class RecurrenceService {
 
             if (sequence == null || sequence <= 0) {
                 throw new IllegalArgumentException("Invalid recurrence sequence");
+            }
+
+            if (sequence < fromSequence) {
+                continue;
             }
 
             LocalDate newDueDate = recurrenceDateCalculator.calculateDateBySequence(series, sequence);
@@ -608,5 +624,72 @@ public class RecurrenceService {
                 oldValue,
                 newValue
         ));
+    }
+
+    private void cancelFutureOccurrences(
+            RecurrenceSeries series,
+            Integer fromSequence,
+            User canceledBy
+    ) {
+        List<Task> pendingOccurrences = taskRepository
+                .findPendingOccurrencesByRecurrenceSeriesId(series.getId());
+
+        for (Task occurrence : pendingOccurrences) {
+            Integer sequence = occurrence.getRecurrenceSequence();
+
+            if (sequence == null || sequence <= fromSequence) {
+                continue;
+            }
+
+            TaskStatus oldStatus = occurrence.getStatus();
+
+            occurrence.cancel();
+
+            taskRepository.save(occurrence);
+
+            TaskHistory history = new TaskHistory(
+                    occurrence.getProject(),
+                    occurrence,
+                    canceledBy,
+                    TaskHistoryAction.CANCELED,
+                    "status",
+                    oldStatus != null ? oldStatus.name() : null,
+                    occurrence.getStatus().name()
+            );
+
+            taskHistoryRepository.save(history);
+        }
+    }
+
+    private void cancelAllPendingOccurrences(
+            RecurrenceSeries series,
+            Task currentTask,
+            User canceledBy
+    ) {
+        List<Task> pendingOccurrences = taskRepository
+                .findPendingOccurrencesByRecurrenceSeriesId(series.getId());
+
+        for (Task occurrence : pendingOccurrences) {
+            if (occurrence == currentTask) {
+                continue;
+            }
+
+            TaskStatus oldStatus = currentTask.getStatus();
+
+            occurrence.cancel();
+            taskRepository.save(occurrence);
+
+            TaskHistory history = new TaskHistory(
+                    occurrence.getProject(),
+                    occurrence,
+                    canceledBy,
+                    TaskHistoryAction.CANCELED,
+                    "status",
+                    oldStatus != null ? oldStatus.name() : null,
+                    occurrence.getStatus().name()
+            );
+
+            taskHistoryRepository.save(history);
+        }
     }
 }
