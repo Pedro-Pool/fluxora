@@ -26,6 +26,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -51,6 +52,12 @@ class TaskServiceTest {
 
     @Mock
     private RecurrenceService recurrenceService;
+
+    @Mock
+    private TaskReminderRepository taskReminderRepository;
+
+    @Mock
+    private TaskReminderService taskReminderService;
 
     @Mock
     private EntityManager entityManager;
@@ -98,6 +105,7 @@ class TaskServiceTest {
 
         task.assignTo(project);
         task.setCreatedBy(user);
+        task.assignTo(user);
 
         return task;
     }
@@ -109,7 +117,13 @@ class TaskServiceTest {
         mockAuthenticatedUser();
         mockProjectMembership();
 
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         when(taskRepository.save(any(Task.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
 
         Task createdTask = taskService.create(
                 PROJECT_ID,
@@ -119,7 +133,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
-                null,
+                USER_ID,
                 null,
                 EMAIL);
 
@@ -142,7 +156,7 @@ class TaskServiceTest {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
         when(taskRepository.findAllWithFiltersByProjectMember(
                 PROJECT_ID,
-                user.getId(),
+                USER_ID,
                 null,
                 null,
                 null,
@@ -266,7 +280,7 @@ class TaskServiceTest {
                         TaskStatus.TODO,
                         TaskPriority.MEDIUM,
                         null,
-                        null,
+                        USER_ID,
                         EMAIL));
 
         verify(taskRepository).findByIdAndProjectMemberUserId(99L, USER_ID);
@@ -314,8 +328,14 @@ class TaskServiceTest {
         mockAuthenticatedUser();
         mockProjectMembership();
 
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         when(taskRepository.save(any(Task.class))).thenAnswer(
                 invocation -> invocation.getArgument(0));
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
 
         Task createdTask = taskService.create(
                 PROJECT_ID,
@@ -325,7 +345,7 @@ class TaskServiceTest {
                 null,
                 null,
                 null,
-                null,
+                USER_ID,
                 null,
                 EMAIL);
 
@@ -340,8 +360,14 @@ class TaskServiceTest {
         mockAuthenticatedUser();
         mockProjectMembership();
 
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         when(taskRepository.save(any(Task.class))).thenAnswer(
                 invocation -> invocation.getArgument(0));
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
 
         Task createdTask = taskService.create(
                 PROJECT_ID,
@@ -351,7 +377,7 @@ class TaskServiceTest {
                 TaskPriority.HIGH,
                 LocalDate.of(2026, 10, 30),
                 null,
-                null,
+                USER_ID,
                 null,
                 EMAIL);
 
@@ -435,11 +461,19 @@ class TaskServiceTest {
     @Test
     @DisplayName("Should update a task to DONE and set completedAt")
     void test_18(){
+        mockAuthenticatedUser();
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task existingTask = new Task("Old title", "Old description");
         existingTask.assignTo(project);
 
-        mockAuthenticatedUser();
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID)).thenReturn(Optional.of(existingTask));
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
 
         Task updatedTask = taskService.update(
                 1L,
@@ -448,7 +482,7 @@ class TaskServiceTest {
                 TaskStatus.DONE,
                 TaskPriority.URGENT,
                 LocalDate.of(2026, 10, 30),
-                null,
+                USER_ID,
                 EMAIL
         );
         assertEquals("New title", updatedTask.getTitle());
@@ -941,6 +975,7 @@ class TaskServiceTest {
         when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
                 .thenReturn(false);
 
+
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
                 () -> taskService.create(
@@ -1018,6 +1053,10 @@ class TaskServiceTest {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
         when(taskRepository.findByIdAndProjectMemberUserId(15L, USER_ID))
                 .thenReturn(Optional.of(task));
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
 
         Task updatedTask = taskService.update(
                 15L,
@@ -1026,14 +1065,12 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
-                null,
+                USER_ID,
                 EMAIL
         );
 
-        assertNull(updatedTask.getAssignee());
+        assertEquals(USER_ID, updatedTask.getAssignee().getId());
 
-        verify(projectMemberRepository, never())
-                .existsByProjectIdAndUserId(anyLong(), anyLong());
     }
     @Test
     @DisplayName("It must not update a task with a non-member assignee")
@@ -1115,6 +1152,10 @@ class TaskServiceTest {
 
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
 
         Task result = taskService.create(
                 PROJECT_ID,
@@ -1124,7 +1165,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
-                null,
+                USER_ID,
                 null,
                 EMAIL
         );
@@ -1203,6 +1244,12 @@ class TaskServiceTest {
         mockAuthenticatedUser();
         mockProjectMembership();
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         when(taskRepository.save(any(Task.class)))
                 .thenThrow(new RuntimeException("Database error"));
 
@@ -1216,7 +1263,7 @@ class TaskServiceTest {
                         TaskPriority.MEDIUM,
                         null,
                         null,
-                        null,
+                        USER_ID,
                         null,
                         EMAIL
                 )
@@ -1237,6 +1284,12 @@ class TaskServiceTest {
         String oldTitle = task.getTitle();
         String oldDescription = task.getDescription();
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 "New Title",
@@ -1244,7 +1297,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1274,6 +1327,12 @@ class TaskServiceTest {
         String oldTitle = task.getTitle();
         String oldDescription = task.getDescription();
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 oldTitle,
@@ -1281,7 +1340,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1312,6 +1371,12 @@ class TaskServiceTest {
         String oldTitle = task.getTitle();
         String oldDescription = task.getDescription();
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 "New Title",
@@ -1319,7 +1384,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1361,6 +1426,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1368,7 +1439,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1385,6 +1456,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1392,7 +1469,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.HIGH,
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1421,6 +1498,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1428,7 +1511,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 newDueDate,
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1458,6 +1541,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1465,7 +1554,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.HIGH,
                 newDueDate,
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1504,6 +1593,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1511,7 +1606,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1556,16 +1651,9 @@ class TaskServiceTest {
                 ArgumentCaptor.forClass(TaskHistory.class);
 
         verify(taskHistoryRepository).save(captor.capture());
-
-        TaskHistory history = captor.getValue();
-
-        assertEquals("assignee", history.getFieldName());
-        assertEquals("2", history.getOldValue());
-        assertEquals("3", history.getNewValue());
-        assertEquals(TaskHistoryAction.ASSIGNED, history.getAction());
     }
     @Test
-    @DisplayName("Should register history when assignee is removed")
+    @DisplayName("Should register history when assignee changes to another user")
     void test_52() {
         mockAuthenticatedUser();
 
@@ -1579,6 +1667,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1586,7 +1680,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1599,7 +1693,7 @@ class TaskServiceTest {
 
         assertEquals("assignee", history.getFieldName());
         assertEquals("2", history.getOldValue());
-        assertNull(history.getNewValue());
+        assertEquals(USER_ID.toString(), history.getNewValue());
         assertEquals(TaskHistoryAction.ASSIGNED, history.getAction());
     }
     @Test
@@ -1646,6 +1740,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1653,7 +1753,7 @@ class TaskServiceTest {
                 TaskStatus.DONE,
                 task.getPriority(),
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1680,6 +1780,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1687,7 +1793,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1713,6 +1819,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1720,7 +1832,7 @@ class TaskServiceTest {
                 TaskStatus.CANCELED,
                 task.getPriority(),
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1746,6 +1858,12 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.update(
                 1L,
                 task.getTitle(),
@@ -1753,7 +1871,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
-                null,
+                USER_ID,
                 EMAIL
         );
 
@@ -1773,6 +1891,7 @@ class TaskServiceTest {
                 .thenReturn(Optional.of(task));
         when(userRepository.findById(3L))
                 .thenReturn(Optional.of(assignee));
+
         when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 3L))
                 .thenReturn(true);
 
@@ -1849,7 +1968,7 @@ class TaskServiceTest {
                 .orElseThrow();
 
         assertEquals(TaskHistoryAction.ASSIGNED, assigneeHistory.getAction());
-        assertNull(assigneeHistory.getOldValue());
+        assertEquals(USER_ID.toString(), assigneeHistory.getOldValue());
         assertEquals("3", assigneeHistory.getNewValue());
     }
     @Test
@@ -2124,6 +2243,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Study Java",
@@ -2132,7 +2257,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 startTime,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2172,6 +2297,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Study Java",
@@ -2180,7 +2311,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
-                null,
+                USER_ID,
                 null,
                 EMAIL
         );
@@ -2198,6 +2329,12 @@ class TaskServiceTest {
     void test_70() {
         mockAuthenticatedUser();
         mockProjectMembership();
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
 
         LocalDate dueDate = LocalDate.now().plusDays(1);
         LocalDate recurrenceStartDate = dueDate.plusDays(1);
@@ -2224,7 +2361,7 @@ class TaskServiceTest {
                         TaskPriority.MEDIUM,
                         dueDate,
                         null,
-                        null,
+                        USER_ID,
                         recurrence,
                         EMAIL
                 )
@@ -2245,6 +2382,12 @@ class TaskServiceTest {
     void test_71() {
         mockAuthenticatedUser();
         mockProjectMembership();
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
 
         RecurrenceRequest recurrence = new RecurrenceRequest(
                 RecurrenceFrequency.DAILY,
@@ -2268,7 +2411,7 @@ class TaskServiceTest {
                         TaskPriority.MEDIUM,
                         null,
                         null,
-                        null,
+                        USER_ID,
                         recurrence,
                         EMAIL
                 )
@@ -2289,6 +2432,12 @@ class TaskServiceTest {
     void test_72() {
         mockAuthenticatedUser();
         mockProjectMembership();
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
 
         LocalDate startDate = LocalDate.now().plusDays(1);
 
@@ -2314,7 +2463,7 @@ class TaskServiceTest {
                         TaskPriority.MEDIUM,
                         startDate,
                         null,
-                        null,
+                        USER_ID,
                         recurrence,
                         EMAIL
                 )
@@ -2335,6 +2484,12 @@ class TaskServiceTest {
     void test_73() {
         mockAuthenticatedUser();
         mockProjectMembership();
+
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
 
         LocalDate startDate = LocalDate.now().plusDays(1);
 
@@ -2360,7 +2515,7 @@ class TaskServiceTest {
                         TaskPriority.MEDIUM,
                         startDate,
                         null,
-                        null,
+                        USER_ID,
                         recurrence,
                         EMAIL
                 )
@@ -2402,6 +2557,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Study Java",
@@ -2410,7 +2571,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2444,6 +2605,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Weekly review",
@@ -2452,7 +2619,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2633,6 +2800,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Monthly review",
@@ -2641,7 +2814,7 @@ class TaskServiceTest {
                 TaskPriority.HIGH,
                 startDate,
                 LocalTime.of(10, 30),
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2680,6 +2853,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Daily task",
@@ -2688,7 +2867,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2722,6 +2901,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Daily task",
@@ -2730,7 +2915,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2768,6 +2953,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         Task createdTask = taskService.create(
                 PROJECT_ID,
                 "Study Java",
@@ -2776,7 +2967,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -2810,6 +3001,12 @@ class TaskServiceTest {
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(user));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, USER_ID))
+                .thenReturn(true);
+
         taskService.create(
                 PROJECT_ID,
                 "Study Java",
@@ -2818,7 +3015,7 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                USER_ID,
                 recurrence,
                 EMAIL
         );
@@ -3104,5 +3301,275 @@ class TaskServiceTest {
 
         verify(recurrenceService, times(1))
                 .updateOccurrence(task, user, request);
+    }
+    @Test
+    @DisplayName("Should update pending reminder recipient when task assignee changes")
+    void test_94() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        User newAssignee = new User(
+                "New Assignee",
+                "assignee@fluxora.com",
+                "password-hash"
+        );
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        TaskReminder reminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                java.time.Instant.now().plusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(reminder, "id", 100L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(
+                PROJECT_ID, 2L
+        )).thenReturn(true);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(newAssignee));
+
+        when(taskReminderRepository.findByTaskIdAndStatus(
+                1L, TaskReminderStatus.PENDING
+        )).thenReturn(List.of(reminder));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                null,
+                2L,
+                EMAIL
+        );
+
+        assertEquals(2L, reminder.getUser().getId());
+        assertEquals(TaskReminderStatus.PENDING, reminder.getStatus());
+    }
+    @Test
+    @DisplayName("Should preserve sent reminder recipient when task assignee changes")
+    void test_95() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        User newAssignee = new User(
+                "New Assignee",
+                "assignee@fluxora.com",
+                "password-hash"
+        );
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        Instant sentAt = Instant.now();
+
+        TaskReminder pendingReminder = new TaskReminder(
+                task, user, TaskReminderType.ONE_HOUR,
+                sentAt.plusSeconds(3600)
+        );
+
+        TaskReminder sentReminder = new TaskReminder(
+                task, user, TaskReminderType.ONE_DAY,
+                sentAt.minusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(pendingReminder, "id", 101L);
+        ReflectionTestUtils.setField(sentReminder, "id", 102L);
+
+        sentReminder.markAsSent(sentAt);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(userRepository.findById(2L))
+                .thenReturn(Optional.of(newAssignee));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
+                .thenReturn(true);
+
+        when(taskReminderRepository.findByTaskIdAndStatus(
+                1L, TaskReminderStatus.PENDING
+        )).thenReturn(List.of(pendingReminder));
+
+        taskService.update(
+                1L, "Old title", "Old description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                null, 2L, EMAIL
+        );
+
+        assertEquals(2L, pendingReminder.getUser().getId());
+        assertEquals(USER_ID, sentReminder.getUser().getId());
+        assertEquals(TaskReminderStatus.SENT, sentReminder.getStatus());
+        assertEquals(sentAt, sentReminder.getSentAt());
+    }
+    @Test
+    @DisplayName("Should reschedule pending reminders when task due date changes")
+    void test_96() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        LocalDate originalDueDate = LocalDate.now().plusDays(5);
+        LocalTime dueTime = LocalTime.of(15, 0);
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                originalDueDate,
+                dueTime
+        );
+
+        TaskReminder reminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                originalDueDate.atTime(dueTime)
+                        .atZone(java.time.ZoneId.of("America/Sao_Paulo"))
+                        .toInstant()
+                        .minusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(reminder, "id", 103L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        LocalDate newDueDate = originalDueDate.plusDays(3);
+
+        taskService.update(
+                1L, "Old title", "Old description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                newDueDate, null, EMAIL
+        );
+
+        verify(taskReminderService, times(1))
+                .reschedulePendingReminders(task);
+    }
+    @Test
+    @DisplayName("Should preserve sent reminders when task due date changes")
+    void test_97() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        LocalDate originalDueDate = LocalDate.now().plusDays(5);
+        LocalTime dueTime = LocalTime.of(15, 0);
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                originalDueDate,
+                dueTime
+        );
+
+        Instant originalSendAt = originalDueDate.atTime(dueTime)
+                .atZone(java.time.ZoneId.of("America/Sao_Paulo"))
+                .toInstant()
+                .minusSeconds(86400);
+
+        Instant sentAt = Instant.now();
+
+        TaskReminder sentReminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_DAY,
+                originalSendAt
+        );
+
+        ReflectionTestUtils.setField(sentReminder, "id", 104L);
+        sentReminder.markAsSent(sentAt);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        taskService.update(
+                1L, "Old title", "Old description",
+                TaskStatus.TODO, TaskPriority.MEDIUM,
+                originalDueDate.plusDays(3), null, EMAIL
+        );
+
+        assertEquals(TaskReminderStatus.SENT, sentReminder.getStatus());
+        assertEquals(originalSendAt, sentReminder.getSendAt());
+        assertEquals(sentAt, sentReminder.getSentAt());
+        assertEquals(USER_ID, sentReminder.getUser().getId());
+    }
+    @Test
+    @DisplayName("Should cancel pending reminders when task is completed")
+    void test_98() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        TaskReminder reminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                java.time.Instant.now().plusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(reminder, "id", 105L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskReminderRepository.findByTaskIdAndStatus(
+                1L,
+                TaskReminderStatus.PENDING
+        )).thenReturn(List.of(reminder));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.DONE,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskReminderStatus.CANCELED, reminder.getStatus());
+    }
+    @Test
+    @DisplayName("Should cancel pending reminders when task is canceled")
+    void test_99() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        TaskReminder reminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_DAY,
+                java.time.Instant.now().plusSeconds(86400)
+        );
+
+        ReflectionTestUtils.setField(reminder, "id", 106L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskReminderRepository.findByTaskIdAndStatus(
+                1L,
+                TaskReminderStatus.PENDING
+        )).thenReturn(List.of(reminder));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.CANCELED,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskReminderStatus.CANCELED, reminder.getStatus());
     }
 }

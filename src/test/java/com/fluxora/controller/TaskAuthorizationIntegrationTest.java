@@ -22,8 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 
-import javax.swing.text.html.parser.Entity;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -132,7 +132,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
-                null,
+                userA.getId(),
                 null,
                 userA.getEmail());
 
@@ -144,7 +144,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
-                null,
+                userB.getId(),
                 null,
                 userB.getEmail());
 
@@ -268,7 +268,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 LocalTime.of(9, 0),
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -302,6 +302,7 @@ class TaskAuthorizationIntegrationTest {
         Task task = new Task(title, description);
         task.assignTo(series.getProject());
         task.setCreatedBy(creator);
+        task.updateTimezone(series.getTimezone());
         task.updatePlanning(
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
@@ -346,11 +347,11 @@ class TaskAuthorizationIntegrationTest {
                                 "Bearer " + tokenB)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {
-                                  "title": "Attempted change",
-                                  "description": "She should not be saved"
-                                }
-                                """))
+                            {
+                              "title": "Attempted change",
+                              "description": "She should not be saved"
+                            }
+                            """))
                 .andExpect(status().isNotFound());
     }
 
@@ -659,7 +660,7 @@ class TaskAuthorizationIntegrationTest {
 
         Task unchangedTask = taskRepository.findById(taskA.getId()).orElseThrow();
 
-        assertNull(unchangedTask.getAssignee());
+        assertEquals(userA.getId(), unchangedTask.getAssignee().getId());
     }
     @Test
     @DisplayName("Should remove task assignee")
@@ -680,11 +681,11 @@ class TaskAuthorizationIntegrationTest {
                     }
                     """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.assigneeId").doesNotExist());
+                .andExpect(jsonPath("$.assigneeId").value(userC.getId()));
 
         Task updatedTask = taskRepository.findById(taskA.getId()).orElseThrow();
 
-        assertNull(updatedTask.getAssignee());
+        assertEquals(userC.getId(), updatedTask.getAssignee().getId());
     }
     @Test
     @DisplayName("Should create a task with an assigned project member")
@@ -751,7 +752,7 @@ class TaskAuthorizationIntegrationTest {
 
         Task unchangedTask = taskRepository.findById(taskA.getId()).orElseThrow();
 
-        assertNull(unchangedTask.getAssignee());
+        assertEquals(userA.getId(), unchangedTask.getAssignee().getId());
     }
     @Test
     @DisplayName("Should persist history for all changed task fields after updating a task")
@@ -817,7 +818,7 @@ class TaskAuthorizationIntegrationTest {
 
         assertTrue(histories.stream().anyMatch(history ->
                 "assignee".equals(history.getFieldName())
-                        && history.getOldValue() == null
+                        && userA.getId().toString().equals(history.getOldValue())
                         && userC.getId().toString().equals(history.getNewValue())
                         && history.getAction() == TaskHistoryAction.ASSIGNED
         ));
@@ -891,20 +892,13 @@ class TaskAuthorizationIntegrationTest {
                 taskHistoryRepository.findAllByTaskId(taskA.getId(), Pageable.unpaged())
                         .getContent();
 
-        assertEquals(3, histories.size());
+        assertEquals(2, histories.size());
 
         assertTrue(histories.stream().anyMatch(history ->
                 "assignee".equals(history.getFieldName())
                         && history.getAction() == TaskHistoryAction.ASSIGNED
-                        && history.getOldValue() == null
+                        && userA.getId().toString().equals(history.getOldValue())
                         && userC.getId().toString().equals(history.getNewValue())
-        ));
-
-        assertTrue(histories.stream().anyMatch(history ->
-                "assignee".equals(history.getFieldName())
-                        && history.getAction() == TaskHistoryAction.ASSIGNED
-                        && userC.getId().toString().equals(history.getOldValue())
-                        && history.getNewValue() == null
         ));
     }
     @Test
@@ -1122,7 +1116,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1197,7 +1191,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.HIGH,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1269,7 +1263,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1318,7 +1312,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1385,7 +1379,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1432,7 +1426,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1483,7 +1477,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1583,7 +1577,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1630,7 +1624,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 startTime,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1672,7 +1666,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1724,7 +1718,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1760,7 +1754,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 LocalDate.now(),
                 null,
-                null,
+                userA.getId(),
                 null,
                 userA.getEmail()
         );
@@ -1799,7 +1793,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1851,7 +1845,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1904,7 +1898,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 null,
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -1962,7 +1956,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, null, recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2011,7 +2005,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, null, recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2060,7 +2054,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, null, recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2118,7 +2112,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, null, recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2165,7 +2159,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 LocalTime.of(9, 0),
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );
@@ -2233,7 +2227,7 @@ class TaskAuthorizationIntegrationTest {
                 TaskPriority.MEDIUM,
                 startDate,
                 LocalTime.of(9, 0),
-                null,
+                userA.getId(),
                 recurrence,
                 userA.getEmail()
         );

@@ -1,10 +1,8 @@
 package com.fluxora.entity;
 
 
-import com.fluxora.enums.RecurrenceEndType;
-import com.fluxora.enums.RecurrenceFrequency;
-import com.fluxora.enums.RecurrenceSeriesStatus;
-import com.fluxora.enums.RecurrenceWeekDay;
+import com.fluxora.enums.*;
+import com.fluxora.enums.converter.TaskReminderTypeConverter;
 import jakarta.persistence.*;
 
 import java.time.*;
@@ -74,6 +72,15 @@ public class RecurrenceSeries {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
+
+    @ElementCollection
+    @CollectionTable(
+            name = "recurrence_series_reminder_types",
+            joinColumns = @JoinColumn(name = "recurrence_series_id")
+    )
+    @Convert(converter = TaskReminderTypeConverter.class)
+    @Column(name = "reminder_type", nullable = false, length = 30)
+    private Set<TaskReminderType> reminderTypes = new HashSet<>();
 
     protected RecurrenceSeries(){}
 
@@ -246,6 +253,23 @@ public class RecurrenceSeries {
         this.weekDays.remove(weekDay);
     }
 
+    public void updateReminderTypes(Set<TaskReminderType> reminderTypes) {
+        if (!isActive()) {
+            throw new IllegalStateException("Only active recurrence series can update reminder types");
+        }
+
+        if (reminderTypes != null && reminderTypes.size() > 8) {
+            throw new IllegalArgumentException("A maximum of 8 reminder types is allowed");
+        }
+
+        if (reminderTypes != null && reminderTypes.contains(null)) {
+            throw new IllegalArgumentException("Reminder types cannot contain null values");
+        }
+
+        this.reminderTypes = reminderTypes == null
+                ? new HashSet<>() : new HashSet<>(reminderTypes);
+    }
+
     private void validateRequiredFields(
             Project project,
             User createdBy,
@@ -407,5 +431,9 @@ public class RecurrenceSeries {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Set<TaskReminderType> getReminderTypes() {
+        return Set.copyOf(reminderTypes);
     }
 }

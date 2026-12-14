@@ -7,6 +7,7 @@ import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -80,6 +81,9 @@ public class Task {
     @Column(name = "next_occurrence_generated", nullable = false)
     private boolean nextOccurrenceGenerated = false;
 
+    @Column(nullable = false, length = 64)
+    private String timezone = "America/Sao_Paulo";
+
     public Task() {}
 
     public Task(String title, String description){
@@ -87,6 +91,7 @@ public class Task {
         this.description = description;
         this.status = TaskStatus.TODO;
         this.priority = TaskPriority.MEDIUM;
+        this.timezone = "America/Sao_Paulo";
     }
     public void assignTo(Project project){
         if (project == null){
@@ -259,6 +264,20 @@ public class Task {
         subtask.parentTask = this;
     }
 
+    public void updateTimezone(String timezone) {
+        if (timezone == null || timezone.isBlank()) {
+            throw new IllegalArgumentException("The timezone is mandatory");
+        }
+
+        try {
+            ZoneId.of(timezone);
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("The timezone is invalid");
+        }
+
+        this.timezone = timezone;
+    }
+
     private String requireTitle(String title){
         if (title == null || title.isBlank()){
             throw new IllegalArgumentException("The task title is mandatory.");
@@ -341,6 +360,10 @@ public class Task {
 
     public boolean isNextOccurrenceGenerated() {
         return nextOccurrenceGenerated;
+    }
+
+    public String getTimezone() {
+        return timezone;
     }
 
     @Override

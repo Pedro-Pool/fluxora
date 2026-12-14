@@ -4,10 +4,7 @@ import com.fluxora.dto.request.RecurrenceRequest;
 import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.dto.response.TaskStatisticsResponse;
 import com.fluxora.entity.*;
-import com.fluxora.enums.RecurrenceCancellationScope;
-import com.fluxora.enums.TaskHistoryAction;
-import com.fluxora.enums.TaskPriority;
-import com.fluxora.enums.TaskStatus;
+import com.fluxora.enums.*;
 import com.fluxora.repository.*;
 import com.fluxora.exception.TaskNotFoundException;
 import com.fluxora.service.recurrence.RecurrenceService;
@@ -36,6 +33,8 @@ public class TaskService {
     private final ProjectMemberRepository projectMemberRepository;
     private final RecurrenceSeriesRepository recurrenceSeriesRepository;
     private final RecurrenceService recurrenceService;
+    private final TaskReminderRepository taskReminderRepository;
+    private final TaskReminderService taskReminderService;
     private final EntityManager entityManager;
 
     public TaskService(TaskRepository taskRepository,
@@ -44,6 +43,8 @@ public class TaskService {
                        ProjectMemberRepository projectMemberRepository,
                        RecurrenceSeriesRepository recurrenceSeriesRepository,
                        RecurrenceService recurrenceService,
+                       TaskReminderRepository taskReminderRepository,
+                       TaskReminderService taskReminderService,
                        EntityManager entityManager){
 
         this.userRepository = userRepository;
@@ -52,6 +53,8 @@ public class TaskService {
         this.projectMemberRepository = projectMemberRepository;
         this.recurrenceSeriesRepository = recurrenceSeriesRepository;
         this.recurrenceService = recurrenceService;
+        this.taskReminderRepository = taskReminderRepository;
+        this.taskReminderService = taskReminderService;
         this.entityManager = entityManager;
     }
     public Page<Task> findAll(
@@ -156,6 +159,10 @@ public class TaskService {
 
         Project project = membership.getProject();
 
+        if (assigneeId == null) {
+            throw new IllegalArgumentException("The assignee is mandatory");
+        }
+
         User assignee = findAssigneeForProject(assigneeId, projectId);
 
         Task task = new Task(title, description);
@@ -163,6 +170,8 @@ public class TaskService {
         task.setCreatedBy(user);
         task.assignTo(assignee);
         task.updatePlanning(status, priority, dueDate, dueTime);
+
+        task.updateTimezone(user.getTimezone());
 
         if (status == TaskStatus.DONE){
             task.completed();
@@ -197,6 +206,8 @@ public class TaskService {
                     recurrence.weekDays()
             );
 
+            task.updateTimezone(recurrence.timezone());
+
             recurrenceSeries = recurrenceSeriesRepository.save(recurrenceSeries);
 
             task.associateWithRecurrenceSeries(recurrenceSeries, 1);
@@ -230,7 +241,8 @@ public class TaskService {
 
         User user = findUserByEmail(email);
         Task task = findTaskByIdAndMember(id, user.getId());
-        User assignee = findAssigneeForProject(assigneeId, task.getProject().getId());
+        User assignee = assigneeId != null
+                ? findAssigneeForProject(assigneeId, task.getProject().getId()) : task.getAssignee();
 
         String oldTitle = task.getTitle();
         String oldDescription = task.getDescription();
@@ -270,7 +282,7 @@ public class TaskService {
             );
         }
 
-        task.updatePlanning(status, priority, dueDate, null);
+        task.updatePlanning(status, priority, dueDate, task.getDueTime());
 
         if (status == TaskStatus.DONE){
             task.completed();
@@ -281,6 +293,12 @@ public class TaskService {
             if (status == TaskStatus.IN_PROGRESS){
                 task.updatePlanning(status, priority, dueDate, null);
             }
+        }
+
+        if (task.getStatus() == TaskStatus.DONE
+        || task.getStatus() == TaskStatus.CANCELED) {
+            taskReminderRepository.findByTaskIdAndStatus(task.getId(), TaskReminderStatus.PENDING)
+                    .forEach(TaskReminder::cancel);
         }
 
         TaskStatus newStatus = task.getStatus();
@@ -332,6 +350,13 @@ public class TaskService {
             );
         }
 
+        if (!Objects.equals(oldDueDate, task.getDueDate())
+        && task.getDueDate() != null
+        && (task.getStatus() == TaskStatus.TODO
+        || task.getStatus() == TaskStatus.IN_PROGRESS)) {
+            taskReminderService.reschedulePendingReminders(task);
+        }
+
         Long newAssigneeId = task.getAssignee() != null ? task.getAssignee().getId() : null;
 
         if (!Objects.equals(oldAssigneeId, newAssigneeId)){
@@ -344,6 +369,13 @@ public class TaskService {
                     oldAssigneeId != null ? oldAssigneeId.toString() : null,
                     newAssigneeId != null ? newAssigneeId.toString() : null
             ));
+        }
+
+        if (!Objects.equals(oldAssigneeId, newAssigneeId)) {
+            taskReminderRepository.findByTaskIdAndStatus(
+                    task.getId(),
+                    TaskReminderStatus.PENDING
+            ).forEach(reminder -> reminder.updatedRecipient(task.getAssignee()));
         }
 
         return task;

@@ -132,6 +132,8 @@ public class RecurrenceService {
                 currentTask.getDueTime()
         );
 
+        nextTask.updateTimezone(series.getTimezone());
+
         currentTask.getCategories().forEach(nextTask::addCategory);
 
         series.registerOccurrence();

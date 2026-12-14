@@ -2,6 +2,7 @@ package com.fluxora.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Objects;
 
 @Entity
@@ -22,6 +23,9 @@ public class User {
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createAt;
+
+    @Column(nullable = false, length = 64)
+    private String timezone = "America/Sao_Paulo";
 
     protected User(){}
 
@@ -47,10 +51,25 @@ public class User {
         this.name = name.trim();
         this.email = email.trim().toLowerCase(java.util.Locale.ROOT);
         this.passwordHash = passwordHash;
+        this.timezone = "America/Sao_Paulo";
     }
     @PrePersist
     protected void onCreate(){
         createAt = LocalDateTime.now();
+    }
+
+    public void updateTimezone(String timezone) {
+        if (timezone == null || timezone.isBlank()) {
+            throw new IllegalArgumentException("The timezone is mandatory");
+        }
+
+        try {
+            ZoneId.of(timezone);
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("The timezone is invalid");
+        }
+
+        this.timezone = timezone;
     }
 
     public Long getId() {
@@ -72,6 +91,11 @@ public class User {
     public LocalDateTime getCreateAt() {
         return createAt;
     }
+
+    public String getTimezone() {
+        return timezone;
+    }
+
     @Override
     public boolean equals(Object object){
         if (this == object){
