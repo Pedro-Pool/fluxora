@@ -5,6 +5,7 @@ import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.entity.*;
 import com.fluxora.enums.*;
 import com.fluxora.repository.*;
+import com.fluxora.service.TaskReminderService;
 import jakarta.persistence.EntityManager;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class RecurrenceService {
     private final CategoryRepository categoryRepository;
     private final ProjectMemberRepository projectMemberRepository;
     private final RecurrenceSeriesHistoryRepository recurrenceSeriesHistoryRepository;
+    private final TaskReminderService taskReminderService;
     private final EntityManager entityManager;
 
     public RecurrenceService(
@@ -41,6 +43,7 @@ public class RecurrenceService {
             CategoryRepository categoryRepository,
             ProjectMemberRepository projectMemberRepository,
             RecurrenceSeriesHistoryRepository recurrenceSeriesHistoryRepository,
+            TaskReminderService taskReminderService,
             EntityManager entityManager) {
         this.taskRepository = taskRepository;
         this.recurrenceSeriesRepository = recurrenceSeriesRepository;
@@ -50,6 +53,7 @@ public class RecurrenceService {
         this.categoryRepository = categoryRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.recurrenceSeriesHistoryRepository = recurrenceSeriesHistoryRepository;
+        this.taskReminderService = taskReminderService;
         this.entityManager = entityManager;
     }
 
@@ -147,6 +151,8 @@ public class RecurrenceService {
 
         Task savedTask = taskRepository.save(nextTask);
 
+        taskReminderService.inheritSeriesReminders(savedTask);
+
         TaskHistory history = new TaskHistory(
                 savedTask.getProject(),
                 savedTask,
@@ -207,7 +213,7 @@ public class RecurrenceService {
 
         if (request.scope() == RecurrenceUpdateScope.THIS_OCCURRENCE) {
 
-            updateOccurrenceDetails(currentTask, request, updatedBy, assignee);
+            updateOccurrenceDetails(currentTask, request, updatedBy, assignee, true);
 
             updateOccurrenceCategories(currentTask, request, updatedBy.getId());
 
@@ -242,6 +248,8 @@ public class RecurrenceService {
         TaskStatus oldStatus = currentTask.getStatus();
 
         currentTask.cancel();
+
+        taskReminderService.cancelPendingReminders(currentTask);
 
         switch (scope) {
             case THIS_OCCURRENCE -> {
@@ -320,7 +328,8 @@ public class RecurrenceService {
             Task task,
             RecurrenceUpdateRequest request,
             User updatedBy,
-            User currentAssignee) {
+            User currentAssignee,
+            boolean rescheduleReminders) {
 
         String oldTitle = task.getTitle();
         String oldDescription = task.getDescription();
@@ -355,6 +364,18 @@ public class RecurrenceService {
                 newDueTimeValue,
                 currentAssignee
         );
+
+        if (!Objects.equals(oldAssignee, newAssignee)) {
+            taskReminderService.updatePendingRecipients(task);
+        }
+
+        if (rescheduleReminders
+        &&(!Objects.equals(oldDueDate, newDueDateValue != null
+        ? newDueDateValue.toString() : null)
+        || !Objects.equals(oldDueTime, newDueTimeValue != null
+        ? newDueTimeValue.toString() : null))) {
+            taskReminderService.reschedulePendingReminders(task);
+        }
 
         saveFieldHistory(task, updatedBy, "title", oldTitle, newTitle);
         saveFieldHistory(task, updatedBy, "description", oldDescription, newDescription);
@@ -497,10 +518,13 @@ public class RecurrenceService {
                     occurrence,
                     request,
                     updatedBy,
-                    occurrenceAssignee
+                    occurrenceAssignee,
+                    false
             );
 
             updateOccurrenceCategories(occurrence, request, userId);
+
+            taskReminderService.reschedulePendingReminders(occurrence);
         }
     }
 
@@ -647,6 +671,8 @@ public class RecurrenceService {
 
             occurrence.cancel();
 
+            taskReminderService.cancelPendingReminders(occurrence);
+
             taskRepository.save(occurrence);
 
             TaskHistory history = new TaskHistory(
@@ -676,9 +702,10 @@ public class RecurrenceService {
                 continue;
             }
 
-            TaskStatus oldStatus = currentTask.getStatus();
+            TaskStatus oldStatus = occurrence.getStatus();
 
             occurrence.cancel();
+            taskReminderService.cancelPendingReminders(occurrence);
             taskRepository.save(occurrence);
 
             TaskHistory history = new TaskHistory(

@@ -160,6 +160,7 @@ public class TaskController {
                 request.status(),
                 request.priority(),
                 request.dueDate(),
+                request.dueTime(),
                 request.assigneeId(),
                 authentication.getName());
 

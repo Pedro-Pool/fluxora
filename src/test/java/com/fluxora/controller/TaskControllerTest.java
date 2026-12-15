@@ -231,6 +231,7 @@ class TaskControllerTest {
                 eq(TaskStatus.IN_PROGRESS),
                 eq(TaskPriority.HIGH),
                 isNull(),
+                isNull(),
                 eq(2L),
                 eq(EMAIL)
         )).thenReturn(task);
@@ -257,6 +258,7 @@ class TaskControllerTest {
                 "Updated description",
                 TaskStatus.IN_PROGRESS,
                 TaskPriority.HIGH,
+                null,
                 null,
                 2L,
                 EMAIL
@@ -336,6 +338,7 @@ class TaskControllerTest {
                 eq(TaskPriority.MEDIUM),
                 isNull(),
                 isNull(),
+                isNull(),
                 eq(EMAIL)
         )).thenThrow(new TaskNotFoundException(99L));
 
@@ -358,6 +361,7 @@ class TaskControllerTest {
                 "Description",
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
+                null,
                 null,
                 null,
                 EMAIL

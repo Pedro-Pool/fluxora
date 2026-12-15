@@ -40,11 +40,11 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Modifying
     @Query("""
             DELETE FROM Notification notification
-            WHERE notification.id = :notification
+            WHERE notification.id = :notificationId
                 AND notification.user.id = :userId
             """)
     int deleteByIdAndUserId(
-            @Param("notificationId") Long notification,
+            @Param("notificationId") Long notificationId,
             @Param("userId") Long userId
     );
 

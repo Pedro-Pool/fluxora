@@ -4,6 +4,7 @@ import com.fluxora.dto.request.RecurrenceUpdateRequest;
 import com.fluxora.entity.*;
 import com.fluxora.enums.*;
 import com.fluxora.repository.*;
+import com.fluxora.service.TaskReminderService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,8 +14,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.openapitools.jackson.nullable.JsonNullable;
+import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -54,6 +55,9 @@ class RecurrenceServiceTest {
     private RecurrenceSeriesHistoryRepository recurrenceSeriesHistoryRepository;
 
     @Mock
+    private TaskReminderService taskReminderService;
+
+    @Mock
     private EntityManager entityManager;
 
     @Mock
@@ -90,6 +94,7 @@ class RecurrenceServiceTest {
                 categoryRepository,
                 projectMemberRepository,
                 recurrenceSeriesHistoryRepository,
+                taskReminderService,
                 entityManager
         );
 
@@ -2859,4 +2864,377 @@ class RecurrenceServiceTest {
 
         verify(taskHistoryRepository, times(4)).save(any(TaskHistory.class));
     }
+    @Test
+    @DisplayName("Should update pending reminder recipients only for selected occurrence")
+    void test_87() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        User newAssignee = new User("New Assignee", "new@email.com", "hash");
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(newAssignee));
+        when(projectMemberRepository.existsByProjectIdAndUserId(
+                project.getId(), 2L
+        )).thenReturn(true);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(2L),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        assertEquals(newAssignee, currentTask.getAssignee());
+
+        verify(taskReminderService).updatePendingRecipients(currentTask);
+        verify(taskReminderService, never()).reschedulePendingReminders(any());
+    }
+    @Test
+    @DisplayName("Should preserve sent reminders when selected occurrence assignee changes")
+    void test_88() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        User newAssignee = new User("New Assignee", "new@email.com", "hash");
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(newAssignee));
+        when(projectMemberRepository.existsByProjectIdAndUserId(
+                project.getId(), 2L
+        )).thenReturn(true);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(2L),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        verify(taskReminderService).updatePendingRecipients(currentTask);
+    }
+    @Test
+    @DisplayName("Should reschedule pending reminders when selected occurrence due date changes")
+    void test_89() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalDate newDueDate = startDate.plusDays(5);
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(newDueDate),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        assertEquals(newDueDate, currentTask.getDueDate());
+
+        verify(taskReminderService).reschedulePendingReminders(currentTask);
+        verify(taskReminderService, never()).updatePendingRecipients(any());
+    }
+    @Test
+    @DisplayName("Should update pending reminder recipients for all future occurrences")
+    void test_90() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        User newAssignee = new User("New Assignee", "new@email.com", "hash");
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(newAssignee));
+        when(projectMemberRepository.existsByProjectIdAndUserId(
+                project.getId(), 2L
+        )).thenReturn(true);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(2L),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        assertEquals(newAssignee, currentTask.getAssignee());
+        assertEquals(newAssignee, secondOccurrence.getAssignee());
+        assertEquals(newAssignee, thirdOccurrence.getAssignee());
+
+        verify(taskReminderService).updatePendingRecipients(currentTask);
+        verify(taskReminderService).updatePendingRecipients(secondOccurrence);
+        verify(taskReminderService).updatePendingRecipients(thirdOccurrence);
+    }
+    @Test
+    @DisplayName("Should preserve sent reminder recipients when updating future occurrences")
+    void test_91() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+
+        User newAssignee = new User("New Assignee", "new@email.com", "hash");
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        when(userRepository.findById(2L)).thenReturn(Optional.of(newAssignee));
+        when(projectMemberRepository.existsByProjectIdAndUserId(
+                project.getId(), 2L
+        )).thenReturn(true);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(2L),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        verify(taskReminderService).updatePendingRecipients(currentTask);
+        verify(taskReminderService).updatePendingRecipients(secondOccurrence);
+    }
+    @Test
+    @DisplayName("Should reschedule pending reminders for all future occurrences")
+    void test_92() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 1))
+                .thenReturn(startDate.plusDays(10));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 2))
+                .thenReturn(startDate.plusDays(11));
+
+        when(recurrenceDateCalculator.calculateDateBySequence(series, 3))
+                .thenReturn(startDate.plusDays(12));
+
+        RecurrenceUpdateRequest request = new RecurrenceUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(startDate.plusDays(10)),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        verify(taskReminderService).reschedulePendingReminders(currentTask);
+        verify(taskReminderService).reschedulePendingReminders(secondOccurrence);
+        verify(taskReminderService).reschedulePendingReminders(thirdOccurrence);
+    }
+    @Test
+    @DisplayName("Should update due time and reschedule reminders for the selected occurrence only")
+    void test_93() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        LocalTime newDueTime = LocalTime.of(14, 30);
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(newDueTime),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        assertEquals(newDueTime, currentTask.getDueTime());
+
+        verify(taskReminderService).reschedulePendingReminders(currentTask);
+    }
+
+    @Test
+    @DisplayName("Should remove due time and reschedule reminders for the selected occurrence")
+    void test_94() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_OCCURRENCE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(null),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        assertNull(currentTask.getDueTime());
+
+        verify(taskReminderService).reschedulePendingReminders(currentTask);
+    }
+
+    @Test
+    @DisplayName("Should update due time and reschedule reminders for all future occurrences")
+    void test_95() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        LocalTime newDueTime = LocalTime.of(15, 45);
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(newDueTime),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        ArgumentCaptor<Task> taskCaptor = ArgumentCaptor.forClass(Task.class);
+
+        verify(taskReminderService, times(3))
+                .reschedulePendingReminders(taskCaptor.capture());
+
+        List<Task> rescheduledTasks = taskCaptor.getAllValues();
+
+        assertSame(currentTask, rescheduledTasks.get(0));
+        assertSame(secondOccurrence, rescheduledTasks.get(1));
+        assertSame(thirdOccurrence, rescheduledTasks.get(2));
+    }
+
+    @Test
+    @DisplayName("Should remove due time and reschedule reminders for all future occurrences")
+    void test_96() {
+        currentTask.reopen();
+        mockSeriesLock();
+
+        Task secondOccurrence = createOccurrence(2, "Second task");
+        Task thirdOccurrence = createOccurrence(3, "Third task");
+
+        when(taskRepository.findPendingOccurrencesByRecurrenceSeriesId(series.getId()))
+                .thenReturn(List.of(currentTask, secondOccurrence, thirdOccurrence));
+
+        RecurrenceUpdateRequest request = createUpdateRequest(
+                RecurrenceUpdateScope.THIS_AND_FUTURE,
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.undefined(),
+                JsonNullable.of(null),
+                JsonNullable.undefined()
+        );
+
+        recurrenceService.updateOccurrence(currentTask, seriesCreator, request);
+
+        ArgumentCaptor<Task> taskCaptor = ArgumentCaptor.forClass(Task.class);
+
+        verify(taskReminderService, times(3))
+                .reschedulePendingReminders(taskCaptor.capture());
+
+        List<Task> rescheduledTasks = taskCaptor.getAllValues();
+
+        assertSame(currentTask, rescheduledTasks.get(0));
+        assertSame(secondOccurrence, rescheduledTasks.get(1));
+        assertSame(thirdOccurrence, rescheduledTasks.get(2));
+    }
+
 }

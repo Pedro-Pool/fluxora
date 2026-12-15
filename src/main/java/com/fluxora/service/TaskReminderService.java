@@ -104,6 +104,25 @@ public class TaskReminderService {
         return buildConfigurationResponse(task, List.of());
     }
 
+    @Transactional
+    public void inheritSeriesReminders(Task task) {
+        if (task == null || task.getRecurrenceSeries() == null) {
+            return;
+        }
+
+        if (task.getDueDate() == null) {
+            return;
+        }
+
+        Set<TaskReminderType> reminderTypes = new HashSet<>(task.getRecurrenceSeries().getReminderTypes());
+
+        if (reminderTypes.isEmpty()) {
+            return;
+        }
+
+        synchronizeReminders(task, reminderTypes, Instant.now());
+    }
+
     private List<TaskReminderType> synchronizeReminders(
             Task task,
             Set<TaskReminderType> requestedTypes,
@@ -137,8 +156,13 @@ public class TaskReminderService {
         }
 
         for (TaskReminderType reminderType : requestedTypes) {
+            if (unavailableTypes.contains(reminderType)) {
+                continue;
+            }
+
             boolean alreadyExists = existingReminders.stream()
-                    .anyMatch(reminder -> reminder.getReminderType() == reminderType);
+                    .anyMatch(reminder -> reminder.getReminderType() == reminderType
+                    && reminder.getStatus() != TaskReminderStatus.CANCELED);
 
             if (alreadyExists) {
                 continue;
@@ -169,6 +193,11 @@ public class TaskReminderService {
         List<TaskReminder> reminders = taskReminderRepository
                 .findByTaskIdAndStatus(task.getId(), TaskReminderStatus.PENDING);
 
+        if (task.getDueDate() == null) {
+            reminders.forEach(TaskReminder::cancel);
+            return;
+        }
+
         Instant now  = Instant.now();
 
         for (TaskReminder reminder : reminders) {
@@ -180,6 +209,21 @@ public class TaskReminderService {
                 reminder.cancel();
             }
         }
+    }
+
+    @Transactional
+    public void updatePendingRecipients(Task task) {
+        List<TaskReminder> reminders = taskReminderRepository
+                .findByTaskIdAndStatus(task.getId(), TaskReminderStatus.PENDING);
+
+        for (TaskReminder reminder : reminders) {
+            reminder.updatedRecipient(task.getAssignee());
+        }
+    }
+
+    public void cancelPendingReminders(Task task) {
+        taskReminderRepository.findByTaskIdAndStatus(task.getId(), TaskReminderStatus.PENDING)
+                .forEach(TaskReminder::cancel);
     }
 
     private Instant calculateSendAt(Task task, TaskReminderType reminderType) {

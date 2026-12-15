@@ -236,6 +236,7 @@ public class TaskService {
                        TaskStatus status,
                        TaskPriority priority,
                        LocalDate dueDate,
+                       LocalTime dueTime,
                        Long assigneeId,
                        String email){
 
@@ -249,6 +250,7 @@ public class TaskService {
 
         TaskPriority oldPriority = task.getPriority();
         LocalDate oldDueDate = task.getDueDate();
+        LocalTime oldDueTime = task.getDueTime();
 
         Long oldAssigneeId = task.getAssignee() != null ? task.getAssignee().getId() : null;
 
@@ -282,7 +284,7 @@ public class TaskService {
             );
         }
 
-        task.updatePlanning(status, priority, dueDate, task.getDueTime());
+        task.updatePlanning(status, priority, dueDate, dueTime);
 
         if (status == TaskStatus.DONE){
             task.completed();
@@ -290,15 +292,15 @@ public class TaskService {
             task.cancel();
         } else if (status == TaskStatus.TODO || status == TaskStatus.IN_PROGRESS){
             task.reopen();
-            if (status == TaskStatus.IN_PROGRESS){
-                task.updatePlanning(status, priority, dueDate, null);
+
+            if (status == TaskStatus.IN_PROGRESS) {
+                task.updatePlanning(status, priority, dueDate, dueTime);
             }
         }
 
         if (task.getStatus() == TaskStatus.DONE
         || task.getStatus() == TaskStatus.CANCELED) {
-            taskReminderRepository.findByTaskIdAndStatus(task.getId(), TaskReminderStatus.PENDING)
-                    .forEach(TaskReminder::cancel);
+            taskReminderService.cancelPendingReminders(task);
         }
 
         TaskStatus newStatus = task.getStatus();
@@ -350,8 +352,22 @@ public class TaskService {
             );
         }
 
-        if (!Objects.equals(oldDueDate, task.getDueDate())
-        && task.getDueDate() != null
+        if (!Objects.equals(oldDueTime, task.getDueTime())){
+            taskHistoryRepository.save(
+                    new TaskHistory(
+                        task.getProject(),
+                        task,
+                        user,
+                        TaskHistoryAction.UPDATED,
+                        "dueTime",
+                        oldDueTime != null ? oldDueTime.toString() : null,
+                        task.getDueTime() != null ? task.getDueTime().toString() : null
+                    )
+            );
+        }
+
+        if ((!Objects.equals(oldDueDate, task.getDueDate())
+        || !Objects.equals(oldDueTime, task.getDueTime()))
         && (task.getStatus() == TaskStatus.TODO
         || task.getStatus() == TaskStatus.IN_PROGRESS)) {
             taskReminderService.reschedulePendingReminders(task);
@@ -471,6 +487,12 @@ public class TaskService {
                 null
         ));
 
+        for (Task subtask : task.getSubtasks()) {
+            taskReminderService.cancelPendingReminders(subtask);
+        }
+
+        taskReminderService.cancelPendingReminders(task);
+
         taskHistoryRepository.saveAllAndFlush(histories);
 
         entityManager.clear();
@@ -522,6 +544,11 @@ public class TaskService {
         }
 
         TaskStatus currentStatus = task.getStatus();
+
+        if (currentStatus == TaskStatus.DONE
+        || currentStatus == TaskStatus.CANCELED) {
+            taskReminderService.cancelPendingReminders(task);
+        }
 
         boolean statusChanged = !Objects.equals(oldStatus, currentStatus);
 

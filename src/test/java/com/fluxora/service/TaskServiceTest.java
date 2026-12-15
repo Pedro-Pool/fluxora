@@ -280,6 +280,7 @@ class TaskServiceTest {
                         TaskStatus.TODO,
                         TaskPriority.MEDIUM,
                         null,
+                        null,
                         USER_ID,
                         EMAIL));
 
@@ -482,6 +483,7 @@ class TaskServiceTest {
                 TaskStatus.DONE,
                 TaskPriority.URGENT,
                 LocalDate.of(2026, 10, 30),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1024,6 +1026,7 @@ class TaskServiceTest {
                 TaskStatus.IN_PROGRESS,
                 TaskPriority.HIGH,
                 null,
+                null,
                 2L,
                 EMAIL
         );
@@ -1065,6 +1068,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1102,6 +1106,7 @@ class TaskServiceTest {
                         "Updated description",
                         TaskStatus.IN_PROGRESS,
                         TaskPriority.HIGH,
+                        null,
                         null,
                         2L,
                         EMAIL
@@ -1297,6 +1302,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1339,6 +1345,7 @@ class TaskServiceTest {
                 "New Description",
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
+                null,
                 null,
                 USER_ID,
                 EMAIL
@@ -1383,6 +1390,7 @@ class TaskServiceTest {
                 "New Description",
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
+                null,
                 null,
                 USER_ID,
                 EMAIL
@@ -1439,6 +1447,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1469,6 +1478,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.HIGH,
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1511,6 +1521,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 newDueDate,
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1554,6 +1565,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.HIGH,
                 newDueDate,
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1606,6 +1618,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1643,6 +1656,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 3L,
                 EMAIL
         );
@@ -1680,6 +1694,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1724,6 +1739,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 2L,
                 EMAIL
         );
@@ -1753,6 +1769,7 @@ class TaskServiceTest {
                 TaskStatus.DONE,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1793,6 +1810,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1832,6 +1850,7 @@ class TaskServiceTest {
                 TaskStatus.CANCELED,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1871,6 +1890,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 task.getPriority(),
                 task.getDueDate(),
+                null,
                 USER_ID,
                 EMAIL
         );
@@ -1904,6 +1924,7 @@ class TaskServiceTest {
                 TaskStatus.DONE,
                 TaskPriority.HIGH,
                 newDueDate,
+                null,
                 3L,
                 EMAIL
         );
@@ -3345,6 +3366,7 @@ class TaskServiceTest {
                 TaskStatus.TODO,
                 TaskPriority.MEDIUM,
                 null,
+                null,
                 2L,
                 EMAIL
         );
@@ -3399,7 +3421,7 @@ class TaskServiceTest {
         taskService.update(
                 1L, "Old title", "Old description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                null, 2L, EMAIL
+                null,null, 2L, EMAIL
         );
 
         assertEquals(2L, pendingReminder.getUser().getId());
@@ -3444,7 +3466,7 @@ class TaskServiceTest {
         taskService.update(
                 1L, "Old title", "Old description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                newDueDate, null, EMAIL
+                newDueDate, null, null, EMAIL
         );
 
         verify(taskReminderService, times(1))
@@ -3490,7 +3512,7 @@ class TaskServiceTest {
         taskService.update(
                 1L, "Old title", "Old description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                originalDueDate.plusDays(3), null, EMAIL
+                originalDueDate.plusDays(3), null, null, EMAIL
         );
 
         assertEquals(TaskReminderStatus.SENT, sentReminder.getStatus());
@@ -3517,11 +3539,6 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
-        when(taskReminderRepository.findByTaskIdAndStatus(
-                1L,
-                TaskReminderStatus.PENDING
-        )).thenReturn(List.of(reminder));
-
         taskService.update(
                 1L,
                 "Old title",
@@ -3530,10 +3547,11 @@ class TaskServiceTest {
                 TaskPriority.MEDIUM,
                 null,
                 null,
+                null,
                 EMAIL
         );
 
-        assertEquals(TaskReminderStatus.CANCELED, reminder.getStatus());
+        verify(taskReminderService).cancelPendingReminders(task);
     }
     @Test
     @DisplayName("Should cancel pending reminders when task is canceled")
@@ -3554,6 +3572,88 @@ class TaskServiceTest {
         when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
                 .thenReturn(Optional.of(task));
 
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.CANCELED,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                null,
+                EMAIL
+        );
+
+        verify(taskReminderService).cancelPendingReminders(task);
+    }
+    @Test
+    @DisplayName("Should not reactivate canceled reminders when task is reopened")
+    void test_100() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+        task.completed();
+
+        TaskReminder reminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                java.time.Instant.now().plusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(reminder, "id", 107L);
+        reminder.cancel();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.TODO, task.getStatus());
+        assertEquals(TaskReminderStatus.CANCELED, reminder.getStatus());
+    }
+    @Test
+    @DisplayName("Should update all pending reminder recipients when task assignee changes")
+    void test_101() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        User newAssignee = new User(
+                "New Assignee",
+                "assignee@fluxora.com",
+                "password-hash"
+        );
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        TaskReminder reminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                java.time.Instant.now().plusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(reminder, "id", 108L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
+                .thenReturn(true);
+
+        when(userRepository.findById(2L))
+                .thenReturn(Optional.of(newAssignee));
+
         when(taskReminderRepository.findByTaskIdAndStatus(
                 1L,
                 TaskReminderStatus.PENDING
@@ -3563,13 +3663,293 @@ class TaskServiceTest {
                 1L,
                 "Old title",
                 "Old description",
-                TaskStatus.CANCELED,
+                TaskStatus.TODO,
                 TaskPriority.MEDIUM,
+                null,
+                null,
+                2L,
+                EMAIL
+        );
+
+        assertEquals(2L, reminder.getUser().getId());
+        assertEquals(TaskReminderStatus.PENDING, reminder.getStatus());
+    }
+    @Test
+    @DisplayName("Should remove old assignee as recipient of pending reminders")
+    void test_102() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        User newAssignee = new User(
+                "New Assignee",
+                "assignee@fluxora.com",
+                "password-hash"
+        );
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        TaskReminder firstReminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                java.time.Instant.now().plusSeconds(3600)
+        );
+
+        TaskReminder secondReminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_DAY,
+                java.time.Instant.now().plusSeconds(86400)
+        );
+
+        ReflectionTestUtils.setField(firstReminder, "id", 109L);
+        ReflectionTestUtils.setField(secondReminder, "id", 110L);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
+                .thenReturn(true);
+
+        when(userRepository.findById(2L))
+                .thenReturn(Optional.of(newAssignee));
+
+        when(taskReminderRepository.findByTaskIdAndStatus(
+                1L,
+                TaskReminderStatus.PENDING
+        )).thenReturn(List.of(firstReminder, secondReminder));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                2L,
+                EMAIL
+        );
+
+        assertNotEquals(USER_ID, firstReminder.getUser().getId());
+        assertNotEquals(USER_ID, secondReminder.getUser().getId());
+
+        assertEquals(2L, firstReminder.getUser().getId());
+        assertEquals(2L, secondReminder.getUser().getId());
+    }
+    @Test
+    @DisplayName("Should preserve original recipient of sent reminders when task assignee changes")
+    void test_103() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        User newAssignee = new User(
+                "New Assignee",
+                "assignee@fluxora.com",
+                "password-hash"
+        );
+        ReflectionTestUtils.setField(newAssignee, "id", 2L);
+
+        java.time.Instant sentAt = java.time.Instant.now();
+
+        TaskReminder pendingReminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_HOUR,
+                sentAt.plusSeconds(3600)
+        );
+
+        TaskReminder sentReminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_DAY,
+                sentAt.minusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(pendingReminder, "id", 111L);
+        ReflectionTestUtils.setField(sentReminder, "id", 112L);
+
+        sentReminder.markAsSent(sentAt);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
+                .thenReturn(true);
+
+        when(userRepository.findById(2L))
+                .thenReturn(Optional.of(newAssignee));
+
+        when(taskReminderRepository.findByTaskIdAndStatus(
+                1L,
+                TaskReminderStatus.PENDING
+        )).thenReturn(List.of(pendingReminder));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                2L,
+                EMAIL
+        );
+
+        assertEquals(2L, pendingReminder.getUser().getId());
+
+        assertEquals(USER_ID, sentReminder.getUser().getId());
+        assertEquals(TaskReminderStatus.SENT, sentReminder.getStatus());
+        assertEquals(sentAt, sentReminder.getSentAt());
+    }
+    @Test
+    @DisplayName("Should reschedule pending reminders when dueTime changes")
+    void test_104() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.of(2026, 12, 20),
+                LocalTime.of(10, 0)
+        );
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.of(2026, 12, 20),
+                LocalTime.of(15, 0),
+                null,
+                EMAIL
+        );
+
+        assertEquals(LocalTime.of(15, 0), task.getDueTime());
+
+        verify(taskReminderService).reschedulePendingReminders(task);
+    }
+    @Test
+    @DisplayName("Should reschedule reminders when dueTime is removed")
+    void test_105() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.of(2026, 12, 20),
+                LocalTime.of(15, 0)
+        );
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                LocalDate.of(2026, 12, 20),
                 null,
                 null,
                 EMAIL
         );
 
-        assertEquals(TaskReminderStatus.CANCELED, reminder.getStatus());
+        assertNull(task.getDueTime());
+
+        verify(taskReminderService).reschedulePendingReminders(task);
+    }
+    @Test
+    @DisplayName("Should preserve dueDate when only dueTime changes")
+    void test_106() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        LocalDate originalDueDate = LocalDate.of(2026, 12, 20);
+
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                originalDueDate,
+                LocalTime.of(10, 0)
+        );
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                originalDueDate,
+                LocalTime.of(18, 30),
+                null,
+                EMAIL
+        );
+
+        assertEquals(originalDueDate, task.getDueDate());
+        assertEquals(LocalTime.of(18, 30), task.getDueTime());
+
+        verify(taskReminderService).reschedulePendingReminders(task);
+    }
+    @Test
+    @DisplayName("Should preserve sent reminders when dueTime changes")
+    void test_107() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        LocalDate dueDate = LocalDate.of(2026, 12, 20);
+        task.updatePlanning(
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                dueDate,
+                LocalTime.of(10, 0)
+        );
+
+        Instant sentAt = Instant.now();
+
+        TaskReminder sentReminder = new TaskReminder(
+                task,
+                user,
+                TaskReminderType.ONE_DAY,
+                sentAt.minusSeconds(3600)
+        );
+
+        ReflectionTestUtils.setField(sentReminder, "id", 113L);
+        sentReminder.markAsSent(sentAt);
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        taskService.update(
+                1L,
+                "Old title",
+                "Old description",
+                TaskStatus.TODO,
+                TaskPriority.MEDIUM,
+                dueDate,
+                LocalTime.of(16, 0),
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskReminderStatus.SENT, sentReminder.getStatus());
+        assertEquals(USER_ID, sentReminder.getUser().getId());
+        assertEquals(sentAt, sentReminder.getSentAt());
+
+        verify(taskReminderService).reschedulePendingReminders(task);
     }
 }
