@@ -53,7 +53,8 @@ class TaskRecurrenceValidatorTest {
                 dueDate,
                 null,
                 null,
-                recurrence
+                recurrence,
+                null
         );
     }
 

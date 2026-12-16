@@ -3,6 +3,7 @@ package com.fluxora.service;
 
 import com.fluxora.dto.response.NotificationResponse;
 import com.fluxora.entity.Notification;
+import com.fluxora.entity.Task;
 import com.fluxora.entity.User;
 import com.fluxora.enums.NotificationFilter;
 import com.fluxora.repository.NotificationRepository;
@@ -108,6 +109,22 @@ public class NotificationService {
         User user = findUser(email);
 
         return notificationRepository.deleteAllByUserId(user.getId());
+    }
+
+    @Transactional
+    public void notifyTaskUnblocked(Task task) {
+        if (task.getAssignee() == null) {
+            return;
+        }
+
+        Notification notification = new Notification(
+                task.getAssignee(),
+                task.getId(),
+                "Task unlocked",
+                "Your task is unlocked and ready to be started"
+        );
+
+        notificationRepository.save(notification);
     }
 
     private User findUser(String email) {

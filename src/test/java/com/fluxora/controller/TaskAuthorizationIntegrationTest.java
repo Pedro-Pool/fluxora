@@ -134,6 +134,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 null,
+                null,
                 userA.getEmail());
 
         taskB = taskService.create(
@@ -145,6 +146,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 null,
                 userB.getId(),
+                null,
                 null,
                 userB.getEmail());
 
@@ -270,6 +272,7 @@ class TaskAuthorizationIntegrationTest {
                 LocalTime.of(9, 0),
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1118,6 +1121,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1193,6 +1197,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1265,6 +1270,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1314,6 +1320,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1381,6 +1388,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1428,6 +1436,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1479,6 +1488,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1535,6 +1545,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userC.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1579,6 +1590,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1626,6 +1638,7 @@ class TaskAuthorizationIntegrationTest {
                 startTime,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1668,6 +1681,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1720,6 +1734,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1755,6 +1770,7 @@ class TaskAuthorizationIntegrationTest {
                 LocalDate.now(),
                 null,
                 userA.getId(),
+                null,
                 null,
                 userA.getEmail()
         );
@@ -1795,6 +1811,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1847,6 +1864,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1900,6 +1918,7 @@ class TaskAuthorizationIntegrationTest {
                 null,
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -1956,7 +1975,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, userA.getId(), recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence,null, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2005,7 +2024,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, userA.getId(), recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence,null, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2054,7 +2073,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, userA.getId(), recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence,null, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2112,7 +2131,7 @@ class TaskAuthorizationIntegrationTest {
         Task firstOccurrence = taskService.create(
                 projectA.getId(), "Recurring task", "Description",
                 TaskStatus.TODO, TaskPriority.MEDIUM,
-                startDate, null, userA.getId(), recurrence, userA.getEmail()
+                startDate, null, userA.getId(), recurrence,null, userA.getEmail()
         );
 
         Long seriesId = firstOccurrence.getRecurrenceSeries().getId();
@@ -2161,6 +2180,7 @@ class TaskAuthorizationIntegrationTest {
                 LocalTime.of(9, 0),
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -2229,6 +2249,7 @@ class TaskAuthorizationIntegrationTest {
                 LocalTime.of(9, 0),
                 userA.getId(),
                 recurrence,
+                null,
                 userA.getEmail()
         );
 
@@ -2728,5 +2749,49 @@ class TaskAuthorizationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestBody))
                 .andExpect(status().isNotFound());
+    }
+    @Test
+    @DisplayName("Should reject task creation when dependency ID is null")
+    void test_74() throws Exception {
+        String request = """
+            {
+                "title": "Task with null dependency",
+                "description": "Test",
+                "status": "TODO",
+                "priority": "MEDIUM",
+                "assigneeId": %d,
+                "dependencyTaskIds": [1, null]
+            }
+            """.formatted(userA.getId());
+
+        mockMvc.perform(post("/api/projects/{projectId}/tasks", projectA.getId())
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isBadRequest());
+    }
+    @Test
+    @DisplayName("Should reject task creation when dependency IDs are duplicated")
+    void test_75() throws Exception {
+        String request = """
+            {
+                "title": "Task with duplicate dependencies",
+                "description": "Test",
+                "status": "TODO",
+                "priority": "MEDIUM",
+                "assigneeId": %d,
+                "dependencyTaskIds": [%d, %d]
+            }
+            """.formatted(
+                userA.getId(),
+                taskA.getId(),
+                taskA.getId()
+        );
+
+        mockMvc.perform(post("/api/projects/{projectId}/tasks", projectA.getId())
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isConflict());
     }
 }

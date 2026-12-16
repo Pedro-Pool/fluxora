@@ -50,6 +50,7 @@ class TaskRequestTest {
                 LocalDate.now(),
                 LocalTime.of(10, 0),
                 1L,
+                null,
                 null
         );
     }
@@ -74,7 +75,8 @@ class TaskRequestTest {
                 LocalDate.now(),
                 LocalTime.of(9, 0),
                 1L,
-                createValidRecurrence()
+                createValidRecurrence(),
+                null
         );
 
         assertTrue(validator.validate(request).isEmpty());
@@ -97,7 +99,7 @@ class TaskRequestTest {
 
         TaskRequest request = new TaskRequest(
                 "Recurring task", null, null, null,
-                LocalDate.now(), null, null, recurrence
+                LocalDate.now(), null, null, recurrence,null
         );
 
         assertFalse(validator.validate(request).isEmpty());
@@ -120,7 +122,7 @@ class TaskRequestTest {
 
         TaskRequest request = new TaskRequest(
                 "Recurring task", null, null, null,
-                LocalDate.now(), null, null, recurrence
+                LocalDate.now(), null, null, recurrence,null
         );
 
         assertFalse(validator.validate(request).isEmpty());
@@ -143,7 +145,7 @@ class TaskRequestTest {
 
         TaskRequest request = new TaskRequest(
                 "Recurring task", null, null, null,
-                LocalDate.now(), null, null, recurrence
+                LocalDate.now(), null, null, recurrence,null
         );
 
         assertFalse(validator.validate(request).isEmpty());
@@ -156,7 +158,7 @@ class TaskRequestTest {
 
         TaskRequest request = new TaskRequest(
                 "Test task", null, null, null,
-                LocalDate.now(), dueTime, null, null
+                LocalDate.now(), dueTime, null, null,null
         );
 
         assertEquals(dueTime, request.dueTime());
@@ -167,7 +169,7 @@ class TaskRequestTest {
     void test_07() {
         TaskRequest request = new TaskRequest(
                 "Test task", null, null, null,
-                LocalDate.now(), null, null, null
+                LocalDate.now(), null, null, null,null
         );
 
         assertNull(request.dueTime());

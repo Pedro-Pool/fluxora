@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -475,5 +476,70 @@ class NotificationServiceTest {
         );
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Should create notification without reminder")
+    void test_25() {
+        Notification unblockNotification = new Notification(
+                user,
+                TASK_ID,
+                "Task unlocked",
+                "Your task is unlocked and ready to be started"
+        );
+
+        assertNull(unblockNotification.getReminder());
+        assertEquals(user, unblockNotification.getUser());
+        assertEquals(TASK_ID, unblockNotification.getTaskId());
+        assertNotNull(unblockNotification.getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Should create reminder notification with associated reminder")
+    void test_26() {
+        Notification reminderNotification = new Notification(
+                reminder,
+                user,
+                TASK_ID,
+                "Task reminder",
+                "Your task is approaching its due date"
+        );
+
+        assertNotNull(reminderNotification.getReminder());
+        assertEquals(reminder, reminderNotification.getReminder());
+        assertEquals(user, reminderNotification.getUser());
+    }
+
+    @Test
+    @DisplayName("Should create unblock notification for task assignee")
+    void test_27() {
+        notificationService.notifyTaskUnblocked(task);
+
+        ArgumentCaptor<Notification> captor =
+                ArgumentCaptor.forClass(Notification.class);
+
+        verify(notificationRepository).save(captor.capture());
+
+        Notification saved = captor.getValue();
+
+        assertNull(saved.getReminder());
+        assertEquals(user, saved.getUser());
+        assertEquals(TASK_ID, saved.getTaskId());
+        assertEquals("Task unlocked", saved.getTitle());
+        assertEquals(
+                "Your task is unlocked and ready to be started",
+                saved.getMessage()
+        );
+        assertNotNull(saved.getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Should not create unblock notification when task has no assignee")
+    void test_28() {
+        task.assignTo((User) null);
+
+        notificationService.notifyTaskUnblocked(task);
+
+        verify(notificationRepository, never()).save(any(Notification.class));
     }
 }

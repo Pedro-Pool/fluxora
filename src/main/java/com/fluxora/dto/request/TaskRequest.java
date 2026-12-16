@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 
 @ValidTaskRecurrence
 public record TaskRequest(
@@ -31,9 +32,11 @@ public record TaskRequest(
     Long assigneeId,
 
     @Valid
-    RecurrenceRequest recurrence
+    RecurrenceRequest recurrence,
+
+    List<@NotNull(message = "Dependency task ID cannot be null") Long> dependencyTaskIds
 ){
     public TaskRequest(String title, String description){
-        this(title, description, null, null, null,null,null,null);
+        this(title, description, null, null, null,null,null,null,null);
     }
 }

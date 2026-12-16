@@ -60,6 +60,12 @@ class TaskServiceTest {
     private TaskReminderService taskReminderService;
 
     @Mock
+    private ProjectRepository projectRepository;
+
+    @Mock
+    private TaskDependencyRepository taskDependencyRepository;
+
+    @Mock
     private EntityManager entityManager;
 
     @Mock
@@ -87,6 +93,12 @@ class TaskServiceTest {
         project = new Project("Project test", "project description");
         ReflectionTestUtils.setField(project, "id", PROJECT_ID);
         project.assignTo(user);
+
+        lenient().when(projectRepository.findByIdForUpdate(PROJECT_ID))
+                .thenReturn(Optional.of(project));
+
+        lenient().when(taskDependencyRepository.hasPendingDependencies(anyLong()))
+                .thenReturn(false);
     }
     private void mockAuthenticatedUser(){
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
@@ -134,6 +146,7 @@ class TaskServiceTest {
                 null,
                 null,
                 USER_ID,
+                null,
                 null,
                 EMAIL);
 
@@ -217,14 +230,17 @@ class TaskServiceTest {
     }
     @Test
     @DisplayName("must complete the task")
-    void test_05(){
+    void test_05() {
         mockAuthenticatedUser();
 
         Task task = new Task("Study java", null);
+        ReflectionTestUtils.setField(task, "id", 1L);
         task.assignTo(project);
 
-        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
-        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID)).thenReturn(Optional.of(task));
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        doNothing().when(entityManager).refresh(task);
 
         Task completedTask = taskService.complete(1L, EMAIL);
 
@@ -348,6 +364,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 null,
+                null,
                 EMAIL);
 
         assertEquals(TaskStatus.TODO, createdTask.getStatus());
@@ -379,6 +396,7 @@ class TaskServiceTest {
                 LocalDate.of(2026, 10, 30),
                 null,
                 USER_ID,
+                null,
                 null,
                 EMAIL);
 
@@ -918,6 +936,7 @@ class TaskServiceTest {
                 null,
                 2L,
                 null,
+                null,
                 EMAIL
         );
 
@@ -954,6 +973,7 @@ class TaskServiceTest {
                 null,
                 2L,
                 null,
+                null,
                 EMAIL
         );
 
@@ -989,6 +1009,7 @@ class TaskServiceTest {
                         null,
                         null,
                         2L,
+                        null,
                         null,
                         EMAIL
                 )
@@ -1097,6 +1118,8 @@ class TaskServiceTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(assignee));
         when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, 2L))
                 .thenReturn(false);
+        when(projectRepository.findByIdForUpdate(PROJECT_ID))
+                .thenReturn(Optional.of(project));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
@@ -1139,6 +1162,7 @@ class TaskServiceTest {
                         null,
                         2L,
                         null,
+                        null,
                         EMAIL
                 )
         );
@@ -1171,6 +1195,7 @@ class TaskServiceTest {
                 null,
                 null,
                 USER_ID,
+                null,
                 null,
                 EMAIL
         );
@@ -1224,6 +1249,7 @@ class TaskServiceTest {
                 null,
                 2L,
                 null,
+                null,
                 EMAIL
         );
 
@@ -1269,6 +1295,7 @@ class TaskServiceTest {
                         null,
                         null,
                         USER_ID,
+                        null,
                         null,
                         EMAIL
                 )
@@ -2280,6 +2307,7 @@ class TaskServiceTest {
                 startTime,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2334,6 +2362,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 null,
+                null,
                 EMAIL
         );
 
@@ -2384,6 +2413,7 @@ class TaskServiceTest {
                         null,
                         USER_ID,
                         recurrence,
+                        null,
                         EMAIL
                 )
         );
@@ -2434,6 +2464,7 @@ class TaskServiceTest {
                         null,
                         USER_ID,
                         recurrence,
+                        null,
                         EMAIL
                 )
         );
@@ -2486,6 +2517,7 @@ class TaskServiceTest {
                         null,
                         USER_ID,
                         recurrence,
+                        null,
                         EMAIL
                 )
         );
@@ -2538,6 +2570,7 @@ class TaskServiceTest {
                         null,
                         USER_ID,
                         recurrence,
+                        null,
                         EMAIL
                 )
         );
@@ -2594,6 +2627,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2642,6 +2676,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2695,6 +2730,7 @@ class TaskServiceTest {
                 null,
                 2L,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2736,6 +2772,7 @@ class TaskServiceTest {
                         null,
                         2L,
                         recurrence,
+                        null,
                         EMAIL
                 )
         );
@@ -2785,6 +2822,7 @@ class TaskServiceTest {
                         null,
                         2L,
                         recurrence,
+                        null,
                         EMAIL
                 )
         );
@@ -2837,6 +2875,7 @@ class TaskServiceTest {
                 LocalTime.of(10, 30),
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2890,6 +2929,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2938,6 +2978,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -2990,6 +3031,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -3038,6 +3080,7 @@ class TaskServiceTest {
                 null,
                 USER_ID,
                 recurrence,
+                null,
                 EMAIL
         );
 
@@ -3951,5 +3994,259 @@ class TaskServiceTest {
         assertEquals(sentAt, sentReminder.getSentAt());
 
         verify(taskReminderService).reschedulePendingReminders(task);
+    }
+    @Test
+    @DisplayName("must not complete a task with pending dependencies")
+    void test_108() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(projectRepository.findByIdForUpdate(PROJECT_ID))
+                .thenReturn(Optional.of(project));
+
+        when(taskDependencyRepository.hasPendingDependencies(1L))
+                .thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> taskService.complete(1L, EMAIL)
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertFalse(task.isCompleted());
+
+        verify(taskDependencyRepository).hasPendingDependencies(1L);
+        verify(taskHistoryRepository, never()).save(any(TaskHistory.class));
+    }
+    @Test
+    @DisplayName("must complete a task when all dependencies are done")
+    void test_109() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskDependencyRepository.hasPendingDependencies(1L))
+                .thenReturn(false);
+
+        Task completedTask = taskService.complete(1L, EMAIL);
+
+        assertTrue(completedTask.isCompleted());
+
+        verify(taskDependencyRepository).hasPendingDependencies(1L);
+    }
+    @Test
+    @DisplayName("must not start a task with pending dependencies")
+    void test_110() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskDependencyRepository.hasPendingDependencies(1L))
+                .thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> taskService.update(
+                        1L,
+                        "Updated title",
+                        "Updated description",
+                        TaskStatus.IN_PROGRESS,
+                        TaskPriority.HIGH,
+                        null,
+                        null,
+                        null,
+                        EMAIL
+                )
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals(TaskStatus.TODO, task.getStatus());
+        assertEquals("Old title", task.getTitle());
+    }
+    @Test
+    @DisplayName("must start a task when there are no pending dependencies")
+    void test_111() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskDependencyRepository.hasPendingDependencies(1L))
+                .thenReturn(false);
+
+        Task updatedTask = taskService.update(
+                1L,
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                TaskPriority.HIGH,
+                null,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.IN_PROGRESS, updatedTask.getStatus());
+        assertEquals("Updated title", updatedTask.getTitle());
+    }
+    @Test
+    @DisplayName("must not complete a task with pending dependencies using update")
+    void test_112() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        when(taskDependencyRepository.hasPendingDependencies(1L))
+                .thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> taskService.update(
+                        1L,
+                        "Updated title",
+                        "Updated description",
+                        TaskStatus.DONE,
+                        TaskPriority.HIGH,
+                        null,
+                        null,
+                        null,
+                        EMAIL
+                )
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals(TaskStatus.TODO, task.getStatus());
+        assertEquals("Old title", task.getTitle());
+    }
+    @Test
+    @DisplayName("must reopen a task even with pending dependencies")
+    void test_113() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+        task.completed();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        Task reopenedTask = taskService.reopen(1L, EMAIL);
+
+        assertEquals(TaskStatus.TODO, reopenedTask.getStatus());
+        assertFalse(reopenedTask.isCompleted());
+
+        verify(taskDependencyRepository, never())
+                .hasPendingDependencies(1L);
+    }
+    @Test
+    @DisplayName("must cancel a task even with pending dependencies")
+    void test_114() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        Task canceledTask = taskService.cancel(1L, EMAIL, RecurrenceCancellationScope.THIS_OCCURRENCE);
+
+        assertEquals(TaskStatus.CANCELED, canceledTask.getStatus());
+
+        verify(taskDependencyRepository, never())
+                .hasPendingDependencies(1L);
+    }
+    @Test
+    @DisplayName("must keep an in-progress task running when a dependency is reopened")
+    void test_115() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+
+        task.updatePlanning(
+                TaskStatus.IN_PROGRESS,
+                TaskPriority.MEDIUM,
+                null,
+                null
+        );
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        Task updatedTask = taskService.update(
+                1L,
+                "Updated title",
+                "Updated description",
+                TaskStatus.IN_PROGRESS,
+                TaskPriority.MEDIUM,
+                null,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.IN_PROGRESS, updatedTask.getStatus());
+
+        verify(taskDependencyRepository, never())
+                .hasPendingDependencies(1L);
+    }
+    @Test
+    @DisplayName("must allow completing an already completed task with pending dependencies")
+    void test_116() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+        task.completed();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        Task completedTask = taskService.complete(1L, EMAIL);
+
+        assertEquals(TaskStatus.DONE, completedTask.getStatus());
+        assertTrue(completedTask.isCompleted());
+
+    }
+    @Test
+    @DisplayName("must allow updating an already completed task with pending dependencies")
+    void test_117() {
+        mockAuthenticatedUser();
+
+        Task task = createTask();
+        task.completed();
+
+        when(taskRepository.findByIdAndProjectMemberUserId(1L, USER_ID))
+                .thenReturn(Optional.of(task));
+
+        Task updatedTask = taskService.update(
+                1L,
+                "Updated title",
+                "Updated description",
+                TaskStatus.DONE,
+                TaskPriority.HIGH,
+                null,
+                null,
+                null,
+                EMAIL
+        );
+
+        assertEquals(TaskStatus.DONE, updatedTask.getStatus());
+        assertEquals("Updated title", updatedTask.getTitle());
+
+        verify(taskDependencyRepository, never())
+                .hasPendingDependencies(1L);
     }
 }

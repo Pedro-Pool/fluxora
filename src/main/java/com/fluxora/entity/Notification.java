@@ -13,8 +13,8 @@ public class Notification {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "reminder_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reminder_id")
     private TaskReminder reminder;
 
 
@@ -41,6 +41,15 @@ public class Notification {
 
     public Notification(TaskReminder reminder, User user, Long taskId, String title, String message) {
         this.reminder = Objects.requireNonNull(reminder);
+        this.user = Objects.requireNonNull(user);
+        this.taskId = Objects.requireNonNull(taskId);
+        this.title = Objects.requireNonNull(title);
+        this.message = Objects.requireNonNull(message);
+        this.createdAt = Instant.now();
+    }
+
+    public Notification(User user, Long taskId, String title, String message) {
+        this.reminder = null;
         this.user = Objects.requireNonNull(user);
         this.taskId = Objects.requireNonNull(taskId);
         this.title = Objects.requireNonNull(title);

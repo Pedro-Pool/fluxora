@@ -20,9 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
 
 @Service
 @Transactional(readOnly = true)
@@ -35,6 +33,9 @@ public class TaskService {
     private final RecurrenceService recurrenceService;
     private final TaskReminderRepository taskReminderRepository;
     private final TaskReminderService taskReminderService;
+    private final TaskDependencyRepository taskDependencyRepository;
+    private final ProjectRepository projectRepository;
+    private final NotificationService notificationService;
     private final EntityManager entityManager;
 
     public TaskService(TaskRepository taskRepository,
@@ -45,6 +46,9 @@ public class TaskService {
                        RecurrenceService recurrenceService,
                        TaskReminderRepository taskReminderRepository,
                        TaskReminderService taskReminderService,
+                       TaskDependencyRepository taskDependencyRepository,
+                       ProjectRepository projectRepository,
+                       NotificationService notificationService,
                        EntityManager entityManager){
 
         this.userRepository = userRepository;
@@ -55,6 +59,9 @@ public class TaskService {
         this.recurrenceService = recurrenceService;
         this.taskReminderRepository = taskReminderRepository;
         this.taskReminderService = taskReminderService;
+        this.taskDependencyRepository = taskDependencyRepository;
+        this.projectRepository = projectRepository;
+        this.notificationService = notificationService;
         this.entityManager = entityManager;
     }
     public Page<Task> findAll(
@@ -148,6 +155,7 @@ public class TaskService {
                        LocalTime dueTime,
                        Long assigneeId,
                        RecurrenceRequest recurrence,
+                       List<Long> dependencyTaskIds,
                        String email){
 
         User user = findUserByEmail(email);
@@ -158,6 +166,52 @@ public class TaskService {
                 ));
 
         Project project = membership.getProject();
+
+        projectRepository.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Project not found"
+                ));
+
+        List<Task> dependencies = new ArrayList<>();
+
+        if (dependencyTaskIds != null && !dependencyTaskIds.isEmpty()) {
+            if (new HashSet<>(dependencyTaskIds).size() != dependencyTaskIds.size()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Duplicate dependencies are not allowed"
+                );
+            }
+
+            for (Long dependencyTaskId : dependencyTaskIds) {
+                Task dependency = taskRepository.findByIdAndProjectMemberUserId(dependencyTaskId, user.getId())
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Dependency task not found"
+                        ));
+
+                entityManager.refresh(dependency);
+
+                if (!dependency.getProject().getId().equals(projectId)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Tasks must belong to the same project"
+                    );
+                }
+
+                dependencies.add(dependency);
+            }
+        }
+
+        boolean hasPendingDependencies = dependencies.stream()
+                .anyMatch(dependency -> dependency.getStatus() != TaskStatus.DONE);
+
+        if (hasPendingDependencies && (status == TaskStatus.IN_PROGRESS || status == TaskStatus.DONE)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Task cannot be created with pending dependencies in this status"
+            );
+        }
 
         if (assigneeId == null) {
             throw new IllegalArgumentException("The assignee is mandatory");
@@ -215,6 +269,14 @@ public class TaskService {
 
         Task savedTask = taskRepository.save(task);
 
+        if (!dependencies.isEmpty()) {
+            List<TaskDependency> taskDependencies = dependencies.stream()
+                    .map(dependency -> new TaskDependency(savedTask, dependency))
+                    .toList();
+
+            taskDependencyRepository.saveAll(taskDependencies);
+        }
+
         TaskHistory history = new TaskHistory(
                 savedTask.getProject(),
                 savedTask,
@@ -229,6 +291,7 @@ public class TaskService {
 
         return savedTask;
     }
+
     @Transactional
     public Task update(Long id,
                        String title,
@@ -242,6 +305,21 @@ public class TaskService {
 
         User user = findUserByEmail(email);
         Task task = findTaskByIdAndMember(id, user.getId());
+
+        if (status != null && !Objects.equals(task.getStatus(), status)) {
+            projectRepository.findByIdForUpdate(task.getProject().getId())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Project not found"
+                    ));
+
+            entityManager.flush();
+
+            if (status == TaskStatus.IN_PROGRESS || status == TaskStatus.DONE) {
+                validateTaskDependencies(task, status);
+            }
+        }
+
         User assignee = assigneeId != null
                 ? findAssigneeForProject(assigneeId, task.getProject().getId()) : task.getAssignee();
 
@@ -425,6 +503,7 @@ public class TaskService {
                 task, user, TaskHistoryAction.COMPLETED
         );
     }
+
     @Transactional
     public Task reopen(Long id, String email){
         User user = findUserByEmail(email);
@@ -434,6 +513,7 @@ public class TaskService {
                 task, user, TaskHistoryAction.REOPENED
         );
     }
+
     @Transactional
     public Task cancel(Long id, String email, RecurrenceCancellationScope scope){
         User user = findUserByEmail(email);
@@ -460,8 +540,24 @@ public class TaskService {
         Task task = taskRepository.findByIdAndProjectMemberUserId(id, user.getId())
                 .orElseThrow(() -> new TaskNotFoundException(id));
 
+        projectRepository.findByIdForUpdate(task.getProject().getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Project not found"
+                ));
+
         task = taskRepository.findByIdWithSubtasks(task.getId())
                 .orElseThrow(() -> new TaskNotFoundException(id));
+
+        Set<Long> deletedTaskIds = new HashSet<>();
+        deletedTaskIds.add(task.getId());
+
+        for (Task subtask : task.getSubtasks()) {
+            deletedTaskIds.add(subtask.getId());
+        }
+
+        List<Long> dependentTaskIds =
+                taskDependencyRepository.findDependentTaskIdsByDependsOnTaskIds(deletedTaskIds);
 
         List<TaskHistory> histories = new ArrayList<>();
 
@@ -475,6 +571,8 @@ public class TaskService {
                     null,
                     null
             ));
+
+            taskReminderService.cancelPendingReminders(subtask);
         }
 
         histories.add(new TaskHistory(
@@ -487,10 +585,6 @@ public class TaskService {
                 null
         ));
 
-        for (Task subtask : task.getSubtasks()) {
-            taskReminderService.cancelPendingReminders(subtask);
-        }
-
         taskReminderService.cancelPendingReminders(task);
 
         taskHistoryRepository.saveAllAndFlush(histories);
@@ -498,6 +592,31 @@ public class TaskService {
         entityManager.clear();
 
         taskRepository.deleteById(id);
+        taskRepository.flush();
+
+        for (Long dependentTaskId : dependentTaskIds) {
+            if (deletedTaskIds.contains(dependentTaskId)) {
+                continue;
+            }
+
+            Task dependentTask = entityManager.find(Task.class, dependentTaskId);
+
+            if (dependentTask == null) {
+                continue;
+            }
+
+            if (dependentTask.getStatus() != TaskStatus.TODO) {
+                continue;
+            }
+
+            if (dependentTask.getAssignee() == null) {
+                continue;
+            }
+
+            if (!taskDependencyRepository.hasPendingDependencies(dependentTaskId)) {
+                notificationService.notifyTaskUnblocked(dependentTask);
+            }
+        }
     }
 
     private User findUserByEmail(String email){
@@ -534,6 +653,18 @@ public class TaskService {
             User user,
             TaskHistoryAction action
     ){
+        projectRepository.findByIdForUpdate(task.getProject().getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Project not found"
+                ));
+
+        entityManager.flush();
+
+        if (action == TaskHistoryAction.COMPLETED) {
+            validateTaskDependencies(task, TaskStatus.DONE);
+        }
+
         TaskStatus oldStatus = task.getStatus();
 
         switch (action) {
@@ -551,6 +682,11 @@ public class TaskService {
         }
 
         boolean statusChanged = !Objects.equals(oldStatus, currentStatus);
+
+        if (action == TaskHistoryAction.COMPLETED && statusChanged) {
+            entityManager.flush();
+            notifyUnblockedTasks(task);
+        }
 
         if (statusChanged){
             taskHistoryRepository.save(new TaskHistory(
@@ -571,5 +707,53 @@ public class TaskService {
         }
 
         return task;
+    }
+
+    private void validateTaskDependencies(Task task, TaskStatus targetStatus) {
+        projectRepository.findByIdForUpdate(task.getProject().getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Project not found"
+                ));
+
+        entityManager.refresh(task);
+
+        if (task.getStatus() == targetStatus) {
+            return;
+        }
+
+        if ((targetStatus == TaskStatus.IN_PROGRESS
+        || targetStatus == TaskStatus.DONE)
+        && taskDependencyRepository.hasPendingDependencies(task.getId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Task has pending dependencies"
+            );
+        }
+    }
+
+    private void notifyUnblockedTasks(Task completedTask) {
+        List<Long> dependentTaskIds = taskDependencyRepository
+                .findDependentTaskIdsByDependsOnTaskIds(List.of(completedTask.getId()));
+
+        for (Long dependentTaskId : dependentTaskIds) {
+            Task dependentTask = entityManager.find(Task.class, dependentTaskId);
+
+            if (dependentTask == null) {
+                continue;
+            }
+
+            if (dependentTask.getStatus() != TaskStatus.TODO) {
+                continue;
+            }
+
+            if (dependentTask.getAssignee() == null) {
+                continue;
+            }
+
+            if (!taskDependencyRepository.hasPendingDependencies(dependentTaskId)) {
+                notificationService.notifyTaskUnblocked(dependentTask);
+            }
+        }
     }
 }

@@ -87,6 +87,7 @@ class TaskControllerTest {
                 isNull(),
                 isNull(),
                 isNull(),
+                isNull(),
                 eq(EMAIL))).thenReturn(task);
 
         mockMvc.perform(post("/api/projects/{projectId}/tasks", PROJECT_ID)
@@ -108,6 +109,7 @@ class TaskControllerTest {
                 PROJECT_ID,
                 "Study java",
                 "Practice tests",
+                null,
                 null,
                 null,
                 null,
@@ -789,6 +791,7 @@ class TaskControllerTest {
                 isNull(),
                 eq(2L),
                 isNull(),
+                isNull(),
                 eq(EMAIL)
         )).thenReturn(task);
 
@@ -814,6 +817,7 @@ class TaskControllerTest {
                 null,
                 null,
                 2L,
+                null,
                 null,
                 EMAIL
         );
